@@ -1,0 +1,37 @@
+# ============================================================================
+# TableForge_Ignis - Lista de Links / Wikis / SRDs para Ingestão no ChromaDB
+# Coloque 1 URL por linha. Linhas começando com # são ignoradas.
+# ============================================================================
+
+# --- D&D 5e SRD ---
+https://5e.d20srd.org/srd/combat/movementAndPosition.htm
+https://5e.d20srd.org/srd/combat/actionsInCombat.htm
+https://5e.d20srd.org/srd/combat/damageAndHealing.htm
+https://5e.d20srd.org/srd/conditions.htm
+https://5e.d20srd.org/srd/spellcasting/castingASpell.htm
+
+# --- Tormenta 20 (Regras, Condições, Perícias e Grimório em PT-BR) ---
+https://tormenta-collab.fandom.com/pt-br/wiki/Condi%C3%A7%C3%B5es
+https://tormenta-collab.fandom.com/pt-br/wiki/Per%C3%ADcias
+https://tormenta-collab.fandom.com/pt-br/wiki/Classes
+https://tormenta-collab.fandom.com/pt-br/wiki/Ra%C3%A7as
+https://tormenta-collab.fandom.com/pt-br/wiki/Deuses
+
+# --- Old-School Essentials (OSE SRD) ---
+https://oldschoolessentials.necroticgnome.com/srd/index.php/Combat
+https://oldschoolessentials.necroticgnome.com/srd/index.php/Saving_Throws
+https://oldschoolessentials.necroticgnome.com/srd/index.php/Dungeon_Adventuring
+https://oldschoolessentials.necroticgnome.com/srd/index.php/Spells
+
+# --- Blades in the Dark SRD ---
+https://bladesinthedark.com/actions-attributes
+https://bladesinthedark.com/action-roll
+https://bladesinthedark.com/effect
+https://bladesinthedark.com/stress-trauma
+https://bladesinthedark.com/progress-clocks
+
+# --- Fate Core & Fate Accelerated SRD ---
+https://fate-srd.com/fate-core/four-actions
+https://fate-srd.com/fate-core/four-outcomes
+https://fate-srd.com/fate-core/aspects-fate-points
+https://fate-srd.com/fate-core/conflicts
