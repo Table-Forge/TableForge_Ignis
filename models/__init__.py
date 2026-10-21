@@ -3,6 +3,8 @@ from models.schemas import (
     AskForgeResponse,
     AskIgnisRequest,
     AskIgnisResponse,
+    ErrorResponse,
+    HealthResponse,
     SourceDocument,
 )
 
@@ -12,4 +14,6 @@ __all__ = [
     "AskForgeRequest",
     "AskForgeResponse",
     "SourceDocument",
+    "HealthResponse",
+    "ErrorResponse",
 ]

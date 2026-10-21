@@ -90,17 +90,32 @@ class IgnisAIService:
             self.vector_store = None
 
     def _init_llm(self) -> ChatOpenAI:
-        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY", "")
-        model_name = os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL", "gemini-2.5-flash")
-        temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
-        base_url = os.getenv("GEMINI_BASE_URL") or os.getenv(
-            "OPENAI_BASE_URL",
-            "https://generativelanguage.googleapis.com/v1beta/openai/",
+        api_key = (
+            os.getenv("GROQ_API_KEY")
+            or os.getenv("GEMINI_API_KEY")
+            or os.getenv("OPENAI_API_KEY", "")
+        ).strip()
+
+        is_groq_key = api_key.startswith("gsk_")
+        default_model = "llama-3.3-70b-versatile" if is_groq_key else "gemini-3.8-flash"
+        default_base_url = (
+            "https://api.groq.com/openai/v1"
+            if is_groq_key
+            else "https://generativelanguage.googleapis.com/v1beta/openai/"
         )
+
+        env_model = os.getenv("GROQ_MODEL") or os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL")
+        if is_groq_key and env_model and env_model.startswith("gemini"):
+            model_name = default_model
+        else:
+            model_name = env_model or default_model
+
+        temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
+        base_url = os.getenv("GEMINI_BASE_URL") or os.getenv("OPENAI_BASE_URL") or default_base_url
 
         if not api_key:
             logger.warning(
-                "GEMINI_API_KEY não definida no ambiente. O serviço aceitará requisições, mas chamadas ao LLM falharão caso não seja configurada."
+                "Chave de API não definida no ambiente. Configure GEMINI_API_KEY ou GROQ_API_KEY no arquivo .env."
             )
 
         return ChatOpenAI(
@@ -213,6 +228,10 @@ class IgnisAIService:
         return "\n\n".join(formatted_chunks), source_docs
 
     def query(self, question: str, user_id: Optional[str] = None) -> AskIgnisResponse:
+        from dotenv import load_dotenv
+
+        load_dotenv(override=True)
+        self.llm = self._init_llm()
         logger.info("Consulta recebida para o Ignis. Usuário: %s | Pergunta: %s", user_id, question)
 
         if self.vector_store is None:
