@@ -1,0 +1,21 @@
+{
+  "hosting": [
+    {
+      "target": "ignis-prod",
+      "public": "public",
+      "ignore": [
+        "firebase.json",
+        "**/.*"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "run": {
+            "serviceId": "tableforge-ignis",
+            "region": "us-central1"
+          }
+        }
+      ]
+    }
+  ]
+}

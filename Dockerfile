@@ -2,7 +2,8 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8000
+    PORT=8080 \
+    HF_HOME=/app/.cache/huggingface
 
 WORKDIR /app
 
@@ -14,10 +15,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
+RUN python -c "from langchain_huggingface import HuggingFaceEmbeddings; HuggingFaceEmbeddings(model_name='all-MiniLM-L6-v2', model_kwargs={'device': 'cpu'})"
+
 COPY . .
 
 RUN mkdir -p docs chroma_db
 
-EXPOSE 8000
+EXPOSE 8080
 
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "if [ -d /mnt/chroma_bucket ] && [ ! -f /app/chroma_db/chroma.sqlite3 ] && [ -f /mnt/chroma_bucket/chroma.sqlite3 ]; then cp -r /mnt/chroma_bucket/* /app/chroma_db/; fi && uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]

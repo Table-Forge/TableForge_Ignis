@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "tableforgeprod",
+    "dev": "tableforgedev",
+    "prod": "tableforgeprod"
+  },
+  "targets": {
+    "tableforgeprod": {
+      "hosting": {
+        "ignis-prod": [
+          "ignis-tableforge-prod"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

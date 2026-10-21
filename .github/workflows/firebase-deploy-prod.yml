@@ -1,0 +1,50 @@
+name: Deploy TableForge_Ignis to Firebase Cloud Run (Prod)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    environment: Production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud (tableforgeprod)
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TABLEFORGEPROD }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and Deploy to Cloud Run
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IGNIS_API_KEY: ${{ secrets.IGNIS_API_KEY }}
+          SWAGGER_ROUTE_PREFIX: ${{ vars.SWAGGER_ROUTE_PREFIX || 'docs' }}
+        run: |
+          gcloud run deploy tableforge-ignis \
+            --source . \
+            --project tableforgeprod \
+            --region us-central1 \
+            --platform managed \
+            --allow-unauthenticated \
+            --memory 2Gi \
+            --cpu 2 \
+            --timeout 120 \
+            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,ENABLE_WEB_SEARCH=true,GEMINI_MODEL=gemini-3.8-flash,GEMINI_TEMPERATURE=0.2,SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},GEMINI_API_KEY=${GEMINI_API_KEY},IGNIS_API_KEY=${IGNIS_API_KEY}"
+
+      - name: Deploy Firebase Hosting Rewrite (Optional)
+        continue-on-error: true
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TABLEFORGEPROD }}
+          channelId: live
+          projectId: tableforgeprod
+          target: ignis-prod
