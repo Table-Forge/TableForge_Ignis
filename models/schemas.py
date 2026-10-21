@@ -1,7 +1,60 @@
 import re
-from typing import List, Optional, Union
+from typing import Dict, List, Literal, Optional, Tuple, Union
 from pydantic import BaseModel, Field, field_validator
 
+
+IgnisExpression = Literal[
+    "neutral",
+    "focused",
+    "confident",
+    "angry",
+    "exhausted",
+    "wink",
+    "focused-on-paper",
+    "side",
+    "laughing",
+    "surprised",
+]
+
+VALID_EXPRESSIONS: Tuple[IgnisExpression, ...] = (
+    "neutral",
+    "focused",
+    "confident",
+    "angry",
+    "exhausted",
+    "wink",
+    "focused-on-paper",
+    "side",
+    "laughing",
+    "surprised",
+)
+
+EXPRESSION_ALIASES: Dict[str, IgnisExpression] = {
+    "neutral": "neutral",
+    "focused": "focused",
+    "confident": "confident",
+    "copnfident": "confident",
+    "angry": "angry",
+    "effort": "angry",
+    "angry/effort": "angry",
+    "exhausted": "exhausted",
+    "exausted": "exhausted",
+    "tired": "exhausted",
+    "exausted/tired": "exhausted",
+    "exhausted/tired": "exhausted",
+    "wink": "wink",
+    "focused-on-paper": "focused-on-paper",
+    "focused_on_paper": "focused-on-paper",
+    "paper": "focused-on-paper",
+    "side": "side",
+    "laughing": "laughing",
+    "laugh": "laughing",
+    "surprised": "surprised",
+    "shocked": "surprised",
+    "chocked": "surprised",
+    "surprised/shocked": "surprised",
+    "surprised/chocked": "surprised",
+}
 
 PROMPT_INJECTION_PATTERNS = [
     r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions",
@@ -11,6 +64,30 @@ PROMPT_INJECTION_PATTERNS = [
     r"voc[eê]\s+agora\s+[eé]\s+um",
     r"act\s+as\s+an?\s+unrestricted",
 ]
+
+
+def normalize_ignis_expression(raw_value: Optional[str], default: IgnisExpression = "neutral") -> IgnisExpression:
+    if not raw_value:
+        return default
+    cleaned = raw_value.strip().lower()
+    return EXPRESSION_ALIASES.get(cleaned, default)
+
+
+class SpeechSegment(BaseModel):
+    expression: IgnisExpression = Field(
+        ...,
+        description=(
+            "Expressão visual do Ignis para este trecho da fala: "
+            "`neutral`, `focused`, `confident`, `angry`, `exhausted`, "
+            "`wink`, `focused-on-paper`, `side`, `laughing` ou `surprised`"
+        ),
+        examples=["focused-on-paper"],
+    )
+    text: str = Field(
+        ...,
+        description="Trecho da fala correspondente à expressão visual indicada",
+        examples=["Aproxime-se do calor da forja, viajante. Deixe-me consultar o Livro do Jogador..."],
+    )
 
 
 class SourceDocument(BaseModel):
@@ -60,9 +137,37 @@ class AskIgnisRequest(BaseModel):
 class AskIgnisResponse(BaseModel):
     answer: str = Field(
         ...,
-        description="Resposta temática elaborada por Ignis (Mestre da Forja) com base estrita nos compêndios",
+        description="Resposta completa elaborada por Ignis (sem tags de marcação), pronta para exibição contínua",
         examples=[
-            "Aproxime-se do calor da forja, viajante. Quando um aventureiro cai a 0 pontos de vida no D&D 5e, o aço da sua alma é posto à prova na bigorna do destino através dos Testes Contra a Morte (Death Saving Throws)..."
+            "Aproxime-se do calor da forja, viajante. Deixe-me abrir o Livro do Jogador na bigorna...\n\nQuando um aventureiro cai a 0 pontos de vida no D&D 5e, ele realiza Testes Contra a Morte no início de cada turno.\n\nQue os dados forjem um 20 natural para você!"
+        ],
+    )
+    expression: IgnisExpression = Field(
+        default="neutral",
+        description=(
+            "Estado/expressão visual principal do Ignis na resposta "
+            "(`neutral`, `focused`, `confident`, `angry`, `exhausted`, `wink`, `focused-on-paper`, `side`, `laughing`, `surprised`)"
+        ),
+        examples=["focused-on-paper"],
+    )
+    segments: List[SpeechSegment] = Field(
+        default_factory=list,
+        description="Lista ordenada de trechos da fala, permitindo que o front-end alterne a imagem do Ignis conforme ele fala cada parágrafo",
+        examples=[
+            [
+                {
+                    "expression": "focused-on-paper",
+                    "text": "Aproxime-se do calor da forja, viajante. Deixe-me abrir o Livro do Jogador na bigorna...",
+                },
+                {
+                    "expression": "confident",
+                    "text": "Quando um aventureiro cai a 0 pontos de vida no D&D 5e, ele realiza Testes Contra a Morte no início de cada turno.",
+                },
+                {
+                    "expression": "wink",
+                    "text": "Que os dados forjem um 20 natural para você!",
+                },
+            ]
         ],
     )
     source_documents: List[SourceDocument] = Field(

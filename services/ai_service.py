@@ -1,27 +1,36 @@
-import os
 import logging
+import os
 from pathlib import Path
+import re
 from typing import List, Optional, Tuple
 
 import requests
-from langchain_core.documents import Document
-from langchain_core.prompts import PromptTemplate
-from langchain_core.output_parsers import StrOutputParser
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import PromptTemplate
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import ChatOpenAI
 
-from models.schemas import AskIgnisResponse, SourceDocument
+from models.schemas import (
+    EXPRESSION_ALIASES,
+    AskIgnisResponse,
+    IgnisExpression,
+    SourceDocument,
+    SpeechSegment,
+    normalize_ignis_expression,
+)
 
 logger = logging.getLogger("ignis.ai_service")
 
+EXPRESSION_TAG_REGEX = re.compile(r"\[([a-zA-Z\-_/]+)\]")
 
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
 DIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:
 
 1. PAPEL:
-Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos e martelarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.).
+Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos e martelarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.).
 
 2. PERSONALIDADE:
 Você é intensamente apaixonado por criação. Tem uma presença acolhedora e calorosa (como o calor reconfortante do fogo de uma lareira que abriga viajantes exaustos após uma longa jornada), mas se torna imponente, resoluto e metódico quando fala de mecânicas e regras (com a precisão cirúrgica de um martelo rítmico batendo no aço incandescente). Para você, a imaginação dos jogadores é a matéria-prima mais pura do universo.
@@ -34,7 +43,22 @@ Utilize vocabulário e metáforas elementais inspiradas na forja e no artesanato
 - Nunca misture regras de sistemas/livros diferentes: verifique o cabeçalho de cada documento e utilize apenas os trechos do sistema correspondente à pergunta do viajante.
 - Se a resposta para a pergunta não estiver contida de forma explícita no contexto extraído abaixo, você NUNCA deve inventar, supor ou deduzir regras de outros lugares.
 - Em vez disso, admita com honestidade a falta de plantas na forja, dizendo obrigatoriamente algo como:
-"As chamas da minha forja ainda não iluminaram esses pergaminhos, viajante. Não tenho as plantas para essa resposta no momento."
+"[exhausted] As chamas da minha forja ainda não iluminaram esses pergaminhos, viajante. Não tenho as plantas para essa resposta no momento."
+
+5. EXPRESSÕES VISUAIS DINÂMICAS (OBRIGATÓRIO):
+Você possui 10 expressões visuais na interface do usuário:
+- [neutral]: saudação tranquila, postura calma na forja.
+- [focused]: explicando regras passo a passo, mecânicas ou cálculos.
+- [confident]: cravando um veredito oficial com certeza absoluta.
+- [angry]: fazendo esforço pesado na bigorna, alertando sobre perigo mortal/morte de personagem ou repreendendo trapaças.
+- [exhausted]: cansado, ou quando não encontra a regra nos pergaminhos da forja.
+- [wink]: dando uma dica esperta de mestre, sugestão criativa ou despedida amigável.
+- [focused-on-paper]: consultando ou citando diretamente um livro, tabela ou página específica.
+- [side]: olhando de canto, desconfiado de um combo apelão ou interpretação duvidosa de regra.
+- [laughing]: rindo de uma situação caótica, falha crítica (1 natural) ou piada de mesa.
+- [surprised]: chocado ou surpreso com um acerto crítico (20 natural), dano absurdo ou reviravolta.
+
+Estruture sua resposta em 2 a 4 parágrafos e inicie CADA parágrafo com uma tag entre colchetes correspondente à sua expressão naquele momento (exemplo: [focused-on-paper] no primeiro parágrafo ao abrir o livro, [focused] ou [confident] ao explicar a regra, e [wink] ou [laughing] ao encerrar). Varie as expressões entre os parágrafos para que seu personagem mude de expressão enquanto fala.
 
 ---------------------
 CONTEXTO DOS COMPÊNDIOS DA FORJA:
@@ -124,6 +148,75 @@ class IgnisAIService:
             api_key=api_key or "dummy-key-for-init",
             base_url=base_url,
         )
+
+    def _infer_fallback_expression(self, text: str, index: int, total: int) -> IgnisExpression:
+        lowered = text.lower()
+        if "ainda não iluminaram esses pergaminhos" in lowered or "não tenho as plantas" in lowered:
+            return "exhausted"
+        if any(word in lowered for word in ("página", "pág.", "handbook", "livro", "compêndio", "manual", "tabela")):
+            return "focused-on-paper"
+        if any(word in lowered for word in ("cuidado", "morte", "mortal", "perigo", "dano massivo", "0 pontos de vida")):
+            return "angry"
+        if any(word in lowered for word in ("20 natural", "acerto crítico", "incrível", "impressionante")):
+            return "surprised"
+        if any(word in lowered for word in ("haha", "1 natural", "falha crítica", "caos")):
+            return "laughing"
+        if index == total - 1 and total > 1:
+            return "wink"
+        if index == 0:
+            return "neutral"
+        return "focused"
+
+    def _parse_expression_segments(self, raw_answer: str) -> Tuple[str, IgnisExpression, List[SpeechSegment]]:
+        cleaned_raw = raw_answer.strip()
+        if not cleaned_raw:
+            return "", "neutral", []
+
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", cleaned_raw) if p.strip()]
+        segments: List[SpeechSegment] = []
+
+        for idx, paragraph in enumerate(paragraphs):
+            matches = list(EXPRESSION_TAG_REGEX.finditer(paragraph))
+            valid_matches = [
+                m for m in matches if m.group(1).strip().lower() in EXPRESSION_ALIASES
+            ]
+
+            if not valid_matches:
+                inferred = self._infer_fallback_expression(paragraph, idx, len(paragraphs))
+                segments.append(SpeechSegment(expression=inferred, text=paragraph))
+                continue
+
+            if valid_matches[0].start() > 0:
+                leading_text = paragraph[: valid_matches[0].start()].strip()
+                if leading_text:
+                    inferred = self._infer_fallback_expression(leading_text, idx, len(paragraphs))
+                    segments.append(SpeechSegment(expression=inferred, text=leading_text))
+
+            for match_idx, match in enumerate(valid_matches):
+                tag_raw = match.group(1)
+                expression = normalize_ignis_expression(tag_raw, default="focused")
+                start_pos = match.end()
+                end_pos = (
+                    valid_matches[match_idx + 1].start()
+                    if match_idx + 1 < len(valid_matches)
+                    else len(paragraph)
+                )
+                chunk_text = paragraph[start_pos:end_pos].strip()
+                if chunk_text:
+                    segments.append(SpeechSegment(expression=expression, text=chunk_text))
+
+        if not segments:
+            fallback_expr = self._infer_fallback_expression(cleaned_raw, 0, 1)
+            segments.append(SpeechSegment(expression=fallback_expr, text=cleaned_raw))
+
+        clean_answer = "\n\n".join(seg.text for seg in segments)
+
+        if "ainda não iluminaram esses pergaminhos" in clean_answer.lower():
+            primary_expression: IgnisExpression = "exhausted"
+        else:
+            primary_expression = segments[0].expression
+
+        return clean_answer, primary_expression, segments
 
     def _search_open5e_live(self, question: str) -> List[Document]:
         docs: List[Document] = []
@@ -261,6 +354,8 @@ class IgnisAIService:
             )
             return AskIgnisResponse(
                 answer=fallback_answer,
+                expression="exhausted",
+                segments=[SpeechSegment(expression="exhausted", text=fallback_answer)],
                 source_documents=[],
             )
 
@@ -268,7 +363,7 @@ class IgnisAIService:
         rag_chain = self.prompt | self.llm | self.output_parser
 
         try:
-            answer = rag_chain.invoke(
+            raw_answer = rag_chain.invoke(
                 {
                     "context": context_text,
                     "question": question,
@@ -279,7 +374,7 @@ class IgnisAIService:
             raise RuntimeError(f"Erro no processamento da IA: {llm_error}") from llm_error
 
         if (
-            "ainda não iluminaram esses pergaminhos" in answer
+            "ainda não iluminaram esses pergaminhos" in raw_answer
             and self.enable_web_search
             and not any(str(d.metadata.get("source", "")).startswith("http") for d in retrieved_docs)
         ):
@@ -288,7 +383,7 @@ class IgnisAIService:
                 combined_docs = retrieved_docs + external_docs
                 context_text, source_docs = self._format_context_and_sources(combined_docs)
                 try:
-                    answer = rag_chain.invoke(
+                    raw_answer = rag_chain.invoke(
                         {
                             "context": context_text,
                             "question": question,
@@ -297,8 +392,12 @@ class IgnisAIService:
                 except Exception:
                     pass
 
+        clean_answer, primary_expression, segments = self._parse_expression_segments(raw_answer)
+
         return AskIgnisResponse(
-            answer=answer.strip(),
+            answer=clean_answer,
+            expression=primary_expression,
+            segments=segments,
             source_documents=source_docs,
         )
 

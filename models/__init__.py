@@ -5,7 +5,10 @@ from models.schemas import (
     AskIgnisResponse,
     ErrorResponse,
     HealthResponse,
+    IgnisExpression,
     SourceDocument,
+    SpeechSegment,
+    normalize_ignis_expression,
 )
 
 __all__ = [
@@ -13,7 +16,10 @@ __all__ = [
     "AskIgnisResponse",
     "AskForgeRequest",
     "AskForgeResponse",
+    "IgnisExpression",
+    "SpeechSegment",
     "SourceDocument",
     "HealthResponse",
     "ErrorResponse",
+    "normalize_ignis_expression",
 ]

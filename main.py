@@ -70,6 +70,19 @@ Microsserviço de Inteligência Artificial e **RAG (*Retrieval-Augmented Generat
 ### 🔥 Persona: Ignis (Mestre da Forja)
 Ignis atua como guardião dos compêndios mecânicos e co-autor de campanhas, respondendo dúvidas de jogadores e mestres com base estrita nas fontes oficiais indexadas.
 
+### 🎭 Sistema de Expressões Visuais (`expression` & `segments`)
+A resposta do endpoint `POST /ask-ignis` retorna tanto a expressão principal (`expression`) quanto a lista ordenada de blocos de fala (`segments`), permitindo que o front-end troque o sprite do Ignis conforme ele fala cada parágrafo:
+- `neutral`: Saudação padrão ou postura calma na forja.
+- `focused`: Explicando regras passo a passo, mecânicas ou cálculos.
+- `confident`: Cravando um veredito oficial com certeza absoluta.
+- `angry`: Esforço pesado na bigorna, alerta de perigo mortal ou bronca.
+- `exhausted`: Cansado, quando não encontra a regra nos livros ou em erro/rate limit.
+- `wink`: Dando uma dica esperta de mestre, sugestão criativa ou despedida.
+- `focused-on-paper`: Consultando ou citando diretamente um livro, tabela ou página.
+- `side`: Olhando de canto (desconfiado de combo apelão ou regra ambígua).
+- `laughing`: Rindo de uma situação caótica, falha crítica ou piada de mesa.
+- `surprised`: Chocado/surpreso com acerto crítico, dano alto ou reviravolta.
+
 ### 🛡️ Camadas de Segurança (Padrão TableForge)
 - **Autenticação Service-to-Service (`IGNIS_API_KEY`):** Suporte via header `Authorization: Bearer <token>` ou `X-Api-Key: <token>`. Clique no botão **Authorize** ao lado para autenticar no Swagger.
 - **Rate Limiting por Usuário e IP:** Proteção de cota do LLM com cabeçalho `Retry-After` em respostas `HTTP 429`.
@@ -279,6 +292,8 @@ async def health_check() -> HealthResponse:
     summary="Consulta ao Mestre da Forja (Ignis)",
     description=(
         "Envia uma dúvida de regras mecânicas ou criação de campanha para o oráculo de IA RAG (Ignis). "
+        "Retorna a resposta limpa (`answer`), a expressão visual principal (`expression`), os trechos "
+        "com mudança dinâmica de expressão por parágrafo (`segments`) e as fontes consultadas (`source_documents`). "
         "Requer chave de API (`IGNIS_API_KEY`) quando configurada no ambiente."
     ),
     dependencies=[Depends(verify_ignis_api_key)],
