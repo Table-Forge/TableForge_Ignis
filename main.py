@@ -257,6 +257,18 @@ async def health_check() -> HealthResponse:
     )
 
 
+def resolve_client_source(payload: AskIgnisRequest, request: Request) -> str:
+    if payload.client_source == "panel":
+        return "panel"
+    header_source = request.headers.get("x-client-source", "").strip().lower()
+    if header_source == "panel":
+        return "panel"
+    origin = (request.headers.get("origin") or request.headers.get("referer") or "").lower()
+    if "painel" in origin or "panel" in origin:
+        return "panel"
+    return "app"
+
+
 @app.post(
     "/ask-ignis",
     response_model=AskIgnisResponse,
@@ -292,12 +304,14 @@ async def health_check() -> HealthResponse:
 async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnisResponse:
     user_identifier = str(payload.user_id) if payload.user_id is not None else None
     client_ip = extract_client_ip(http_request)
+    client_source = resolve_client_source(payload, http_request)
 
     rate_limiter.check(client_ip=client_ip, user_id=user_identifier)
 
     logger.info(
-        "Recebida requisição /ask-ignis | user_id: %s | ip: %s | question: %s",
+        "Recebida requisição /ask-ignis | user_id: %s | source: %s | ip: %s | question: %s",
         user_identifier,
+        client_source,
         client_ip,
         payload.question,
     )
@@ -307,6 +321,7 @@ async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnis
         response = service.query(
             question=payload.question,
             user_id=user_identifier,
+            client_source=client_source,
         )
         return response
     except Exception as exc:

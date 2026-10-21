@@ -118,8 +118,13 @@ class AskIgnisRequest(BaseModel):
     )
     user_id: Optional[Union[str, int]] = Field(
         default=None,
-        description="Identificador do usuário autenticado no TableForge (Player ou Master)",
+        description="Identificador do usuário autenticado no TableForge (Player, Master ou Organizer)",
         examples=["42"],
+    )
+    client_source: Literal["app", "panel"] = Field(
+        default="app",
+        description="Origem da consulta (`app` para aplicativo mobile ou `panel` para o painel web de lojistas)",
+        examples=["app"],
     )
 
     @field_validator("question")

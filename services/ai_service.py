@@ -106,7 +106,7 @@ PLATFORM_KEYWORDS = (
     "agendar sessão",
 )
 
-TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial Completo da Plataforma TableForge — Navegação, Telas e Funcionalidades do App e Painel Web]
+TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação, Telas e Funcionalidades Mobile]
 
 1. NAVEGAÇÃO PRINCIPAL DO APLICATIVO (AS 5 ABAS INFERIORES):
 - Aba Início (Home): exibe sua saudação de aventureiro, carrossel de destaques/banners, atalhos rápidos para criar ou explorar campanhas/personagens/espaços, lista dos próximos eventos da comunidade e o Banner de Feedback rápido.
@@ -116,7 +116,7 @@ TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial Completo da Plataforma TableForge �
   • Eventos: encontre encontros de RPG, torneios e sessões abertas da comunidade.
   • Espaços: descubra lojas parceiras, ludotecas, cafés e tavernas no mapa.
 - Aba Notificações: central de alertas sobre pedidos de vaga na sua campanha, aprovação/recusa de entrada em mesas, status de reservas de espaço físico, mensagens e lembretes de sessões agendadas.
-- Aba Perfil: exibe seu avatar, capa, insígnia de perfil (Aventureiro, Organizador de Espaço ou Administrador do Reino), barra de estatísticas, o botão de Configurações (ícone de engrenagem no topo) e 5 sub-abas:
+- Aba Perfil: exibe seu avatar, capa, insígnia de perfil (Aventureiro ou Organizador de Espaço), barra de estatísticas, o botão de Configurações (ícone de engrenagem no topo) e as sub-abas:
   • Personagens: lista todas as suas fichas de heróis e permite criar novos personagens.
   • Campanhas: lista as campanhas que você mestra ou joga e permite criar novas campanhas.
   • Eventos: lista os eventos em que você confirmou presença ou criou.
@@ -165,7 +165,6 @@ TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial Completo da Plataforma TableForge �
 - Como se tornar um Espaço Parceiro / Conta Comercial (Lojista ou Organizador):
   • No app, vá em Perfil → Configurações (engrenagem) → seção Conta → "Conta Comercial" (ou pelo botão "Cadastrar Meu Espaço" no tutorial de Espaços).
   • Selecione o tipo de documento (CPF ou CNPJ), informe o número do documento, telefone de contato e nome da empresa (para CNPJ) e toque em "Solicitar Upgrade".
-  • Como Organizador, você pode cadastrar e gerenciar seu estabelecimento, comodidades, mesas físicas, aprovar reservas e criar eventos tanto pelo app quanto pelo painel web (TableForge-Panel).
 
 8. COMO ENVIAR FEEDBACK, REPORTAR BUGS OU FALAR COM O SUPORTE:
 - Onde acessar: existem dois caminhos rápidos no aplicativo:
@@ -189,19 +188,16 @@ TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial Completo da Plataforma TableForge �
 - Meu Plano: visualizar detalhes do seu plano e assinatura.
 - Tema do App: alternar entre tema Escuro (Dark), Claro (Light) ou Automático do sistema.
 - Idioma: escolher entre Português, Inglês, Espanhol ou padrão do dispositivo.
-- Sobre, Central de Ajuda (FAQs) e Termos e Condições: consultar a versão instalada do app (no rodapé das Configurações), perguntas frequentes e os Termos de Uso aceitos.
+- Sobre, Central de Ajuda (FAQs) e Termos e Condições: consultar a versão instalada do app (no rodapé das Configurações), perguntas frequentes e os Termos de Uso aceitos."""
 
-10. PAINEL WEB (TABLEFORGE-PANEL) — MÓDULOS DE LOJISTA E ADMINISTRAÇÃO:
-- Para Lojistas / Organizadores de Espaço (Organizer):
-  • Dashboard (/): visão geral de movimentação e gráficos.
-  • Meus Espaços (/my-spaces): cadastro completo do estabelecimento, endereço no mapa, horários de funcionamento, comodidades e inventário de mesas físicas.
-  • Minhas Reservas (/my-bookings): painel para aprovar ou recusar (informando o motivo) reservas de mesas feitas pelos jogadores no app e conversar pelo chat da reserva.
-  • Eventos (/events): publicação e gerenciamento de torneios, encontros e sessões especiais.
-- Para Administradores (Admin):
-  • Gestão de Catálogo de RPG: Sistemas de Jogo (/gamesystems), Classes (/classes) e Raças (/races).
-  • Gestão da Comunidade e Conteúdo: Campanhas (/campaigns), Espaços (/spaces), Usuários (/users), Banners da tela inicial (/banners) e Galeria de Imagens (/images).
-  • Suporte e Triagem (/user-feedbacks e /user-feedbacks/dashboard): dashboard de feedbacks, definição de prioridade/status e resposta direta aos chamados dos usuários.
-  • Governança e Auditoria: Termos e Condições versionados (/settings/terms), Logs do sistema (/logs) e Histórico de Requisições (/request-history)."""
+TABLEFORGE_PANEL_GUIDE = """[Guia Oficial do Painel Web TableForge (TableForge-Panel) — Exclusivo para Lojistas e Organizadores]
+
+1. VISÃO GERAL DO PAINEL DO LOJISTA / ORGANIZADOR:
+- Dashboard (/): exibe indicadores e gráficos de movimentação do seu espaço parceiro, reservas recentes e eventos.
+- Meus Espaços (/my-spaces): permite cadastrar e editar seu estabelecimento comercial, definir endereço exato no mapa, fotos do ambiente, comodidades (ar-condicionado, tomadas, alimentação), dias e horários de funcionamento (OpenTime / CloseTime) e gerenciar o inventário de mesas físicas (capacidade de lugares Seats, valor por hora e status ativo/inativo).
+- Minhas Reservas (/my-bookings): central onde você acompanha todas as solicitações de reserva feitas pelos jogadores no aplicativo. Você pode Aprovar ou Recusar (informando o motivo em StatusReason) e conversar diretamente com o cliente pelo Chat da Reserva.
+- Eventos (/events): criação e gestão de eventos da comunidade, torneios e sessões abertas no seu espaço, controlando limite de participantes (MaxAttendees), taxa de inscrição (EntryFee) e lista de inscritos.
+- Suporte e Feedbacks (/user-feedbacks): envio e acompanhamento de chamados de suporte ou sugestões diretamente pelo painel web."""
 
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
@@ -502,12 +498,23 @@ class IgnisAIService:
         lowered = question.lower()
         return any(keyword in lowered for keyword in PLATFORM_KEYWORDS)
 
-    def query(self, question: str, user_id: Optional[str] = None) -> AskIgnisResponse:
+    def query(
+        self,
+        question: str,
+        user_id: Optional[str] = None,
+        client_source: str = "app",
+    ) -> AskIgnisResponse:
         from dotenv import load_dotenv
 
         load_dotenv(override=True)
         self.llm = self._init_llm()
-        logger.info("Consulta recebida para o Ignis. Usuário: %s | Pergunta: %s", user_id, question)
+        is_panel = str(client_source).strip().lower() == "panel"
+        logger.info(
+            "Consulta recebida para o Ignis. Usuário: %s | Origem: %s | Pergunta: %s",
+            user_id,
+            "panel" if is_panel else "app",
+            question,
+        )
 
         if self.vector_store is None:
             self._init_vector_store()
@@ -515,16 +522,28 @@ class IgnisAIService:
         retrieved_docs: List[Document] = []
 
         if self._is_platform_question(question):
-            retrieved_docs.append(
-                Document(
-                    page_content=TABLEFORGE_PLATFORM_GUIDE,
-                    metadata={
-                        "source": "5etools:guia_oficial_plataforma_tableforge",
-                        "book_title": "Guia Oficial da Plataforma TableForge",
-                        "page": None,
-                    },
+            if is_panel:
+                retrieved_docs.append(
+                    Document(
+                        page_content=f"{TABLEFORGE_PANEL_GUIDE}\n\n{TABLEFORGE_APP_GUIDE}",
+                        metadata={
+                            "source": "5etools:guia_oficial_painel_tableforge",
+                            "book_title": "Guia Oficial do Painel e Plataforma TableForge",
+                            "page": None,
+                        },
+                    )
                 )
-            )
+            else:
+                retrieved_docs.append(
+                    Document(
+                        page_content=TABLEFORGE_APP_GUIDE,
+                        metadata={
+                            "source": "5etools:guia_oficial_aplicativo_tableforge",
+                            "book_title": "Guia Oficial do Aplicativo TableForge",
+                            "page": None,
+                        },
+                    )
+                )
 
         if self.vector_store is not None:
             try:
