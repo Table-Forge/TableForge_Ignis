@@ -262,6 +262,7 @@ class IgnisAIService:
 
         self.config_path = self.base_dir / "ignis_config.json"
         self.temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
+        self.model = os.getenv("GROQ_MODEL") or os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL") or "gemini-2.5-flash"
         self.expression_images: dict = {}
         self.custom_prompt_template: str = IGNIS_PROMPT_TEMPLATE
         self._load_config()
@@ -289,6 +290,8 @@ class IgnisAIService:
                     data = json.load(f)
                     if "temperature" in data:
                         self.temperature = float(data["temperature"])
+                    if "model" in data and data["model"]:
+                        self.model = str(data["model"])
                     if "enable_web_search" in data:
                         self.enable_web_search = bool(data["enable_web_search"])
                     if "expression_images" in data and isinstance(data["expression_images"], dict):
@@ -303,6 +306,7 @@ class IgnisAIService:
             payload = {
                 "personality_prompt": self.custom_prompt_template,
                 "temperature": self.temperature,
+                "model": self.model,
                 "enable_web_search": self.enable_web_search,
                 "expression_images": self.expression_images,
             }
@@ -315,6 +319,7 @@ class IgnisAIService:
         return IgnisConfig(
             personality_prompt=self.custom_prompt_template,
             temperature=self.temperature,
+            model=self.model,
             enable_web_search=self.enable_web_search,
             expression_images=self.expression_images,
         )
@@ -322,6 +327,7 @@ class IgnisAIService:
     def update_config(self, new_config: IgnisConfig) -> IgnisConfig:
         self.custom_prompt_template = new_config.personality_prompt
         self.temperature = new_config.temperature
+        self.model = new_config.model
         self.enable_web_search = new_config.enable_web_search
         self.expression_images = new_config.expression_images
         self.prompt = PromptTemplate(
@@ -360,11 +366,12 @@ class IgnisAIService:
             else "https://generativelanguage.googleapis.com/v1beta/openai/"
         )
 
+        active_model = getattr(self, "model", None)
         env_model = os.getenv("GROQ_MODEL") or os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL")
-        if is_groq_key and env_model and env_model.startswith("gemini"):
+        if is_groq_key and (active_model or env_model) and str(active_model or env_model).startswith("gemini"):
             model_name = default_model
         else:
-            model_name = env_model or default_model
+            model_name = active_model or env_model or default_model
 
         temperature = getattr(self, "temperature", None)
         if temperature is None:

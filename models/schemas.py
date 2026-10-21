@@ -214,6 +214,10 @@ class IgnisConfig(BaseModel):
         le=1.0,
         description="Temperatura do modelo de linguagem",
     )
+    model: str = Field(
+        default="gemini-2.5-flash",
+        description="Identificador do modelo de linguagem ativo",
+    )
     enable_web_search: bool = Field(
         default=True,
         description="Habilita busca na web complementar",
