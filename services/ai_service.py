@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ from langchain_openai import ChatOpenAI
 from models.schemas import (
     EXPRESSION_ALIASES,
     AskIgnisResponse,
+    IgnisConfig,
     IgnisExpression,
     SourceDocument,
     SpeechSegment,
@@ -252,11 +254,17 @@ class IgnisAIService:
         collection_name: Optional[str] = None,
         embedding_model_name: str = "all-MiniLM-L6-v2",
     ) -> None:
-        base_dir = Path(__file__).resolve().parent.parent
-        self.chroma_dir = Path(chroma_dir or os.getenv("CHROMA_DB_DIR", str(base_dir / "chroma_db")))
+        self.base_dir = Path(__file__).resolve().parent.parent
+        self.chroma_dir = Path(chroma_dir or os.getenv("CHROMA_DB_DIR", str(self.base_dir / "chroma_db")))
         self.collection_name = collection_name or os.getenv("CHROMA_COLLECTION_NAME", "tableforge_rules")
         self.embedding_model_name = embedding_model_name
         self.enable_web_search = os.getenv("ENABLE_WEB_SEARCH", "true").lower() in ("true", "1", "yes")
+
+        self.config_path = self.base_dir / "ignis_config.json"
+        self.temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
+        self.expression_images: dict = {}
+        self.custom_prompt_template: str = IGNIS_PROMPT_TEMPLATE
+        self._load_config()
 
         self.embeddings = HuggingFaceEmbeddings(
             model_name=self.embedding_model_name,
@@ -269,10 +277,60 @@ class IgnisAIService:
 
         self.llm = self._init_llm()
         self.prompt = PromptTemplate(
-            template=IGNIS_PROMPT_TEMPLATE,
+            template=self.custom_prompt_template,
             input_variables=["context", "question"],
         )
         self.output_parser = StrOutputParser()
+
+    def _load_config(self) -> None:
+        if self.config_path.exists():
+            try:
+                with open(self.config_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if "temperature" in data:
+                        self.temperature = float(data["temperature"])
+                    if "enable_web_search" in data:
+                        self.enable_web_search = bool(data["enable_web_search"])
+                    if "expression_images" in data and isinstance(data["expression_images"], dict):
+                        self.expression_images = data["expression_images"]
+                    if "personality_prompt" in data and data["personality_prompt"]:
+                        self.custom_prompt_template = data["personality_prompt"]
+            except Exception as e:
+                logger.error("Falha ao carregar ignis_config.json: %s", e)
+
+    def _save_config(self) -> None:
+        try:
+            payload = {
+                "personality_prompt": self.custom_prompt_template,
+                "temperature": self.temperature,
+                "enable_web_search": self.enable_web_search,
+                "expression_images": self.expression_images,
+            }
+            with open(self.config_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            logger.error("Falha ao salvar ignis_config.json: %s", e)
+
+    def get_config(self) -> IgnisConfig:
+        return IgnisConfig(
+            personality_prompt=self.custom_prompt_template,
+            temperature=self.temperature,
+            enable_web_search=self.enable_web_search,
+            expression_images=self.expression_images,
+        )
+
+    def update_config(self, new_config: IgnisConfig) -> IgnisConfig:
+        self.custom_prompt_template = new_config.personality_prompt
+        self.temperature = new_config.temperature
+        self.enable_web_search = new_config.enable_web_search
+        self.expression_images = new_config.expression_images
+        self.prompt = PromptTemplate(
+            template=self.custom_prompt_template,
+            input_variables=["context", "question"],
+        )
+        self.llm = self._init_llm()
+        self._save_config()
+        return self.get_config()
 
     def _init_vector_store(self) -> None:
         try:
@@ -308,7 +366,9 @@ class IgnisAIService:
         else:
             model_name = env_model or default_model
 
-        temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
+        temperature = getattr(self, "temperature", None)
+        if temperature is None:
+            temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
         base_url = os.getenv("GEMINI_BASE_URL") or os.getenv("OPENAI_BASE_URL") or default_base_url
 
         if not api_key:

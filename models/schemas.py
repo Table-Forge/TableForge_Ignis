@@ -203,5 +203,26 @@ class ErrorResponse(BaseModel):
     )
 
 
+class IgnisConfig(BaseModel):
+    personality_prompt: str = Field(
+        ...,
+        description="Template de prompt do Ignis com diretrizes de comportamento e persona",
+    )
+    temperature: float = Field(
+        default=0.2,
+        ge=0.0,
+        le=1.0,
+        description="Temperatura do modelo de linguagem",
+    )
+    enable_web_search: bool = Field(
+        default=True,
+        description="Habilita busca na web complementar",
+    )
+    expression_images: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Mapeamento de expressões para URLs de imagens",
+    )
+
+
 AskForgeRequest = AskIgnisRequest
 AskForgeResponse = AskIgnisResponse

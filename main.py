@@ -19,6 +19,7 @@ from models.schemas import (
     AskIgnisResponse,
     ErrorResponse,
     HealthResponse,
+    IgnisConfig,
 )
 from services.ai_service import get_ai_service
 
@@ -267,6 +268,32 @@ def resolve_client_source(payload: AskIgnisRequest, request: Request) -> str:
     if "painel" in origin or "panel" in origin:
         return "panel"
     return "app"
+
+
+@app.get(
+    "/config",
+    response_model=IgnisConfig,
+    status_code=status.HTTP_200_OK,
+    tags=["Ignis"],
+    summary="Obter configurações e diretrizes do Ignis",
+    dependencies=[Depends(verify_ignis_api_key)],
+)
+async def get_ignis_config() -> IgnisConfig:
+    service = get_ai_service()
+    return service.get_config()
+
+
+@app.put(
+    "/config",
+    response_model=IgnisConfig,
+    status_code=status.HTTP_200_OK,
+    tags=["Ignis"],
+    summary="Atualizar configurações e diretrizes do Ignis",
+    dependencies=[Depends(verify_ignis_api_key)],
+)
+async def update_ignis_config(config: IgnisConfig) -> IgnisConfig:
+    service = get_ai_service()
+    return service.update_config(config)
 
 
 @app.post(
