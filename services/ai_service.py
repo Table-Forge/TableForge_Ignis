@@ -32,77 +32,164 @@ PLATFORM_KEYWORDS = (
     "aplicativo",
     "app",
     "painel",
+    "aba",
+    "menu",
+    "configurações",
+    "configuracoes",
+    "engrenagem",
+    "perfil",
+    "explorar",
+    "início",
+    "inicio",
+    "home",
+    "notificações",
+    "notificacoes",
+    "mensagens",
     "criar campanha",
     "criar uma campanha",
+    "como crio",
+    "como criar",
+    "onde crio",
+    "onde fica",
+    "como faço",
+    "como faco",
     "criar mesa",
     "minha campanha",
     "minha mesa",
     "entrar em uma campanha",
     "entrar na campanha",
     "entrar em uma mesa",
+    "solicitar vaga",
     "convite",
     "qr code",
     "matchmaking",
     "match score",
     "para você",
+    "preferências de jogo",
+    "preferencias de jogo",
     "criar ficha",
     "criar personagem",
     "ficha de personagem",
+    "meus personagens",
     "bandeja de dados",
     "dados 3d",
+    "aparência dos dados",
+    "aparencia dos dados",
     "skin de dado",
     "loja parceira",
     "lojas parceiras",
     "reservar mesa",
     "reserva de mesa",
+    "minhas reservas",
     "espaço físico",
+    "espaco fisico",
+    "conta comercial",
+    "lojista",
+    "organizador",
     "evento",
+    "eventos",
     "feedback",
     "reportar bug",
+    "relatar problema",
+    "sugestão",
+    "sugestao",
     "suporte",
+    "ajuda",
+    "termos",
+    "tema",
+    "idioma",
+    "senha",
+    "meu plano",
+    "assinatura",
     "co-mestre",
     "sessão",
     "agendar sessão",
 )
 
-TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial da Plataforma TableForge — Funcionalidades do App e Painel Web]
+TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial Completo da Plataforma TableForge — Navegação, Telas e Funcionalidades do App e Painel Web]
 
-1. COMO CRIAR UMA CAMPANHA / MESA NO TABLEFORGE:
-- No aplicativo TableForge, acesse a aba de Campanhas e toque no botão de criar nova campanha (+).
-- Preencha o nome da campanha, descrição/sinopse, o Sistema de RPG (ex.: D&D 5e, Tormenta 20, Call of Cthulhu, Pathfinder, etc.), a modalidade (Online, Presencial com endereço/mapa ou Híbrida) e o limite máximo de jogadores (PlayersLimit — o Mestre criador e co-mestres não contam nesse limite).
-- Escolha a privacidade da mesa:
-  • Pública: aparece na busca, no mapa de proximidade e nas recomendações "Para Você" (Matchmaking). Jogadores podem enviar Solicitações de Entrada (JoinRequest) anexando uma ficha de personagem para aprovação do Mestre.
-  • Privada: oculta das buscas públicas; novos membros entram exclusivamente via link de convite ou QR Code gerado pelo Mestre.
-- Restrições de Cenário: o Mestre pode restringir raças (BlockedRaces) e classes (BlockedClasses) específicas na criação/configuração da campanha.
-- Gestão da Mesa: quem cria a campanha recebe o papel de Criador (Creator) e pode promover outros membros a Co-Mestre (Master), agendar sessões de jogo (CampaignSessions) com confirmação de presença, publicar avisos fixados no mural (CampaignAnnouncement) e usar o chat da mesa.
+1. NAVEGAÇÃO PRINCIPAL DO APLICATIVO (AS 5 ABAS INFERIORES):
+- Aba Início (Home): exibe sua saudação de aventureiro, carrossel de destaques/banners, atalhos rápidos para criar ou explorar campanhas/personagens/espaços, lista dos próximos eventos da comunidade e o Banner de Feedback rápido.
+- Aba Mensagens: reúne suas conversas privadas 1:1 com amigos, chats em grupo e os chats exclusivos das campanhas das quais você participa.
+- Aba Explorar (botão central em destaque na barra inferior): ao tocar no botão central, abre o menu em arco (ExploreArcOverlay) permitindo alternar entre 3 categorias de busca:
+  • Campanhas: busque mesas abertas por nome, filtre por status (Disponíveis ou Solicitadas) e veja recomendações dentro do seu raio de distância configurado.
+  • Eventos: encontre encontros de RPG, torneios e sessões abertas da comunidade.
+  • Espaços: descubra lojas parceiras, ludotecas, cafés e tavernas no mapa.
+- Aba Notificações: central de alertas sobre pedidos de vaga na sua campanha, aprovação/recusa de entrada em mesas, status de reservas de espaço físico, mensagens e lembretes de sessões agendadas.
+- Aba Perfil: exibe seu avatar, capa, insígnia de perfil (Aventureiro, Organizador de Espaço ou Administrador do Reino), barra de estatísticas, o botão de Configurações (ícone de engrenagem no topo) e 5 sub-abas:
+  • Personagens: lista todas as suas fichas de heróis e permite criar novos personagens.
+  • Campanhas: lista as campanhas que você mestra ou joga e permite criar novas campanhas.
+  • Eventos: lista os eventos em que você confirmou presença ou criou.
+  • Reservas: lista seus agendamentos de mesas físicas em lojas parceiras e dá acesso ao chat direto com o estabelecimento.
+  • Meu Espaço (visível para contas de Organizador/Lojista): gerencia seu estabelecimento parceiro e mesas físicas.
 
-2. COMO ENTRAR EM UMA CAMPANHA (CONVITE, QR CODE OU BUSCA):
-- Busca e Recomendações (Campanhas Públicas): explore mesas pela busca, filtro de proximidade ou na aba "Para Você" (Matchmaking), selecione a campanha desejada, escolha sua ficha de personagem compatível e envie uma Solicitação de Entrada. O Mestre receberá uma notificação para aprovar ou recusar.
-- Convite Direto ou QR Code: se o Mestre enviou um link (app.tableforge.com/invite/{token}) ou código QR, basta abrir o link/escanear pelo app para visualizar os detalhes da mesa e aceitar o convite imediatamente.
+2. COMO CRIAR UMA CAMPANHA / MESA DE RPG (PASSO A PASSO):
+- Onde acessar: vá na aba Perfil → sub-aba Campanhas → botão de Criar Campanha (ou pelos atalhos na tela Início / Explorar). Se for sua primeira vez, o app exibe um tutorial em 4 passos:
+  • Passo 01 (Informações Básicas e Capa): escolha um título atrativo, selecione o Sistema de RPG (D&D 5e, Tormenta 20, Call of Cthulhu, Pathfinder, etc.), envie uma imagem de banner/capa e escreva a sinopse da história.
+  • Passo 02 (Frequência, Modalidade e Vagas): informe o limite máximo de vagas para jogadores (PlayersLimit — o Mestre criador e co-mestres não ocupam vagas de jogador), escolha se será Online, Presencial (informando endereço/mapa ou espaço parceiro) ou Híbrida, e defina a periodicidade (semanal, quinzenal, datas).
+  • Passo 03 (Estilo de Jogo, Privacidade e Regras): adicione tags temáticas (Combate, Roleplay, Investigação), faixa etária, nível de experiência recomendado, visibilidade (Pública para aparecer no Explorar/Matchmaking ou Privada apenas por convite) e restrições opcionais de raças (BlockedRaces) e classes bloqueadas (BlockedClasses).
+  • Passo 04 (Publicação e Gerenciamento): após publicar, você (Creator) pode aprovar ou recusar fichas de jogadores que solicitarem vaga, gerar link de convite ou QR Code, promover Co-Mestres (Master), criar avisos fixados no mural (CampaignAnnouncement), agendar sessões no calendário (CampaignSession) e conversar no chat exclusivo da campanha.
 
-3. COMO FUNCIONA O MATCHMAKING (ABA "PARA VOCÊ"):
-- Ao configurar suas Preferências de Jogo (no onboarding ou no perfil), você informa: Sistemas favoritos (+30 pontos), Dias da semana disponíveis (+25 pontos), Modalidade Online/Presencial/Ambos (+20 pontos), Estilo de Jogo como Roleplay, Combate, Equilibrado ou Exploração (+15 pontos) e Nível de Experiência Iniciante, Intermediário ou Veterano (+10 pontos).
-- O algoritmo do TableForge calcula um Match Score de 0% a 100% e exibe na aba "Para Você" as campanhas recrutando que têm maior afinidade com o seu perfil.
+3. COMO ENTRAR EM UMA CAMPANHA (SOLICITAR VAGA, CONVITE OU QR CODE):
+- Por Busca / Explorar (Campanhas Públicas):
+  • Vá na aba central Explorar → escolha Campanhas.
+  • Abra a campanha desejada, confira os requisitos (sistema, dias, nível, raças/classes permitidas) e toque em "Solicitar Vaga".
+  • Selecione uma das suas fichas de personagem compatíveis (ou crie uma na hora) e envie uma breve mensagem de apresentação ao Mestre.
+  • Acompanhe o status pela aba Explorar (filtro Solicitadas) ou pelas Notificações. Quando o Mestre aprovar, você entra automaticamente no grupo e no chat da mesa!
+- Por Link de Convite ou QR Code (Campanhas Privadas ou Públicas):
+  • Abra o link compartilhado pelo Mestre (app.tableforge.com/invite/{token}) ou escaneie o QR Code da campanha para ver o resumo da mesa e entrar diretamente.
 
-4. COMO CRIAR E EDITAR FICHAS DE PERSONAGEM:
-- Acesse a aba de Personagens no app e toque em criar novo herói.
-- Aba Geral: defina Nome, Sistema de RPG, Raça, Classe, Alinhamento Moral, Biografia e foto/avatar.
-- Aba Atributos: preencha os valores dos atributos do sistema (ex.: Força, Destreza, Constituição, Inteligência, Sabedoria, Carisma) com valores fixos ou expressões de dados.
-- Aba Perícias e Talentos: gerencie as perícias do sistema vinculadas aos atributos ou crie perícias personalizadas (CustomName).
-- Aba Inventário e Equipamentos: adicione itens categorizados em Armas (Weapon), Armaduras (Armor), Consumíveis (Consumable), Itens-Chave (KeyItem) ou Diversos (Miscellaneous), controlando quantidade, peso e se o item está equipado (IsEquipped).
+4. COMO FUNCIONA O MATCHMAKING E AS PREFERÊNCIAS DE JOGO:
+- Onde configurar: no primeiro acesso (onboarding) ou a qualquer momento em Perfil → Configurações (engrenagem) → Preferências de Jogo.
+- O que você define: Sistemas de RPG favoritos (+30 pts), Dias da semana livres para jogar (+25 pts), Modalidade Online/Presencial/Ambos (+20 pts), Raio máximo de distância em km para mesas presenciais (padrão 30 km), Estilo de Jogo favorito (+15 pts) e Nível de Experiência (+10 pts).
+- O TableForge cruza seus dados com as mesas abertas e calcula um Match Score de 0% a 100%, priorizando as campanhas ideais para você.
 
-5. BANDEJA DE DADOS 3D (DICE TRAY) E PERSONALIZAÇÃO:
-- O TableForge possui um simulador de física 3D interativo com o conjunto completo de dados poliédricos: d4, d6, d8, d10, d100, d12 e d20.
-- Você pode rolar dados livremente para treino ou transmitir a rolagem ao vivo para o feed da sessão ativa da sua campanha.
-- É possível personalizar a aparência dos seus dados (ColorTheme: Obsidiana, Fogo de Dragão, Celestial, etc.) e o ícone gravado na face 20 do d20 (CriticalIcon: Martelo da Forja, Crânio, Runa, etc.).
+5. COMO CRIAR E GERENCIAR FICHAS DE PERSONAGEM:
+- Onde acessar: aba Perfil → sub-aba Personagens → botão "Criar Meu Personagem".
+- Estrutura da Ficha em Abas:
+  • Aba Geral (Conceito e Aparência): Nome do personagem, Sistema de RPG, Raça, Classe, Alinhamento Moral, Nível, foto de avatar/capa e Biografia/Histórico (antecedentes, motivações, medos e virtudes).
+  • Aba Atributos e Estatísticas: valores dos atributos do sistema (ex.: Força, Destreza, Constituição, Inteligência, Sabedoria, Carisma), Pontos de Vida (PV), Classe de Armadura e expressões de dados.
+  • Aba Perícias e Talentos: perícias oficiais do sistema vinculadas aos atributos ou criação de perícias customizadas (CustomName).
+  • Aba Inventário e Equipamentos: itens divididos em Armas, Armaduras, Consumíveis, Itens-Chave e Diversos, com controle de quantidade, peso e marcação de item equipado (IsEquipped).
 
-6. LOJAS PARCEIRAS, RESERVA DE MESAS FÍSICAS E EVENTOS (SPACES & EVENTS):
-- Para Jogadores e Mestres: pelo app, você encontra lojas de RPG, ludotecas e cafés parceiros próximos no mapa, consulta horários de funcionamento, capacidade de lugares (Seats) e valor por hora das mesas físicas, e solicita uma Reserva de Mesa (SpaceBooking) escolhendo data, hora de início e término. Cada reserva tem um chat direto com a loja. Você também pode confirmar presença (RSVP) em Eventos e torneios da comunidade.
-- Para Lojistas e Organizadores (TableForge-Panel): pelo painel web, o lojista cadastra seu espaço físico, configura as mesas disponíveis, aprova ou recusa solicitações de reserva e publica eventos da comunidade.
+6. BANDEJA DE DADOS 3D (DICE TRAY) E APARÊNCIA DOS DADOS:
+- O app possui simulação física 3D completa para dados poliédricos (d4, d6, d8, d10, d100, d12 e d20), permitindo rolar localmente ou transmitir o resultado no chat/feed da sessão da campanha.
+- Como personalizar seus dados: vá em Perfil → Configurações (engrenagem) → seção Aparência → "Aparência dos Dados". Lá você escolhe o Tema de Cores (ColorTheme: Padrão, Obsidiana, Fogo de Dragão, Celestial, etc.) e o Ícone de Crítico gravado na face 20 do d20 (CriticalIcon: Número 20, Martelo da Forja, Crânio, Runa, etc.). Suas skins de dados ficam salvas separadamente e nunca são perdidas se você redefinir suas preferências de jogo.
 
-7. CHATS, AMIZADES, COMUNIDADE E SUPORTE (FEEDBACK):
-- O aplicativo conta com chat privado 1:1 entre amigos, grupos, chat dentro da campanha (separando diálogo in-character de conversa off-character) e fórum da comunidade.
-- Para relatar um Bug, enviar uma Sugestão ou avaliar sua Experiência (1 a 5 estrelas), acesse a área de Configurações / Feedback no app ou painel, anexe capturas de tela se desejar e acompanhe a resposta da equipe na própria conversa do chamado."""
+7. ESPAÇOS PARCEIROS, RESERVA DE MESAS FÍSICAS, EVENTOS E CONTA COMERCIAL (LOJISTA):
+- Como reservar uma mesa física (Jogadores e Mestres):
+  • Vá na aba central Explorar → escolha Espaços.
+  • Navegue pelo mapa ou lista de lojas, ludotecas e tavernas próximas, veja fotos, comodidades (ar-condicionado, tomadas, lanchonete), horários de funcionamento e mesas disponíveis.
+  • Toque em Reservar, escolha a mesa conforme o número de lugares (Seats), selecione a data, horário de início e término e envie a solicitação.
+  • Acompanhe suas reservas em Perfil → sub-aba Reservas (status: Pendente, Aprovada, Recusada, Cancelada ou Concluída) e use o Chat da Reserva para falar diretamente com a loja.
+- Como se tornar um Espaço Parceiro / Conta Comercial (Lojista ou Organizador):
+  • No app, vá em Perfil → Configurações (engrenagem) → seção Conta → "Conta Comercial" (ou pelo botão "Cadastrar Meu Espaço" no tutorial de Espaços).
+  • Selecione o tipo de documento (CPF ou CNPJ), informe o número do documento, telefone de contato e nome da empresa (para CNPJ) e toque em "Solicitar Upgrade".
+  • Como Organizador, você pode cadastrar e gerenciar seu estabelecimento, comodidades, mesas físicas, aprovar reservas e criar eventos tanto pelo app quanto pelo painel web (TableForge-Panel).
+
+8. COMO ENVIAR FEEDBACK, REPORTAR BUGS OU FALAR COM O SUPORTE:
+- Onde acessar: existem dois caminhos rápidos no aplicativo:
+  1) Em Perfil → Configurações (ícone de engrenagem) → seção Suporte → toque em "Feedback".
+  2) Diretamente pelo Banner de Feedback na tela Início (Home).
+- Como criar um Feedback:
+  • Na tela de Feedbacks, você vê a lista de todos os chamados que já enviou e pode tocar para abrir um novo ("Enviar feedback").
+  • Escolha o "Assunto do Feedback" (Categoria):
+    - Sugestão: para pedir novas funcionalidades ou melhorias no app.
+    - Bug / Problema: para relatar erros ou falhas técnicas.
+    - Experiência: para avaliar a usabilidade do app dando uma nota de 1 a 5 estrelas (obrigatória nessa categoria).
+  • Preencha o Título (resumo) e a Descrição detalhada (até 2000 caracteres).
+  • Anexos (Opcional): você pode anexar imagens/prints da tela para mostrar o que aconteceu. O app anexa automaticamente a versão do aplicativo (APP_VERSION), plataforma (Android/iOS/Web) e tela para ajudar a equipe técnica.
+- Acompanhamento e Chat do Feedback:
+  • Cada feedback enviado vira uma conversa interativa! Ao tocar em um feedback enviado na sua lista, você vê o status atual (Pendente, Em Análise, Resolvido ou Fechado) e pode abrir o Chat do Feedback para responder mensagens da equipe de suporte/engenharia e enviar novos prints.
+
+9. DEMAIS OPÇÕES DO MENU DE CONFIGURAÇÕES (PERFIL → ENGRENAGEM):
+- Meus Dados: editar nome, nickname, avatar e dados pessoais.
+- Senha e Segurança: alterar sua senha e revisar a segurança da conta.
+- Notificações: configurar alertas push e avisos do aplicativo.
+- Meu Plano: visualizar detalhes do seu plano e assinatura.
+- Tema do App: alternar entre tema Escuro (Dark), Claro (Light) ou Automático do sistema.
+- Idioma: escolher entre Português, Inglês, Espanhol ou padrão do dispositivo.
+- Sobre, Central de Ajuda (FAQs) e Termos e Condições: consultar a versão instalada do app (no rodapé das Configurações), perguntas frequentes e os Termos de Uso aceitos."""
 
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
