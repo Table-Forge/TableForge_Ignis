@@ -90,20 +90,23 @@ class IgnisAIService:
             self.vector_store = None
 
     def _init_llm(self) -> ChatOpenAI:
-        api_key = os.getenv("OPENAI_API_KEY", "")
-        model_name = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-        temperature = float(os.getenv("OPENAI_TEMPERATURE", "0.2"))
-        base_url = os.getenv("OPENAI_BASE_URL", None)
+        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY", "")
+        model_name = os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL", "gemini-2.5-flash")
+        temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
+        base_url = os.getenv("GEMINI_BASE_URL") or os.getenv(
+            "OPENAI_BASE_URL",
+            "https://generativelanguage.googleapis.com/v1beta/openai/",
+        )
 
         if not api_key:
             logger.warning(
-                "OPENAI_API_KEY não definida no ambiente. O serviço aceitará requisições, mas chamadas ao LLM falharão caso não seja configurada."
+                "GEMINI_API_KEY não definida no ambiente. O serviço aceitará requisições, mas chamadas ao LLM falharão caso não seja configurada."
             )
 
         return ChatOpenAI(
             model=model_name,
             temperature=temperature,
-            api_key=api_key or "sk-dummy-key-for-init",
+            api_key=api_key or "dummy-key-for-init",
             base_url=base_url,
         )
 
