@@ -25,12 +25,91 @@ logger = logging.getLogger("ignis.ai_service")
 
 EXPRESSION_TAG_REGEX = re.compile(r"\[([a-zA-Z\-_/]+)\]")
 
+PLATFORM_KEYWORDS = (
+    "tableforge",
+    "table forge",
+    "plataforma",
+    "aplicativo",
+    "app",
+    "painel",
+    "criar campanha",
+    "criar uma campanha",
+    "criar mesa",
+    "minha campanha",
+    "minha mesa",
+    "entrar em uma campanha",
+    "entrar na campanha",
+    "entrar em uma mesa",
+    "convite",
+    "qr code",
+    "matchmaking",
+    "match score",
+    "para você",
+    "criar ficha",
+    "criar personagem",
+    "ficha de personagem",
+    "bandeja de dados",
+    "dados 3d",
+    "skin de dado",
+    "loja parceira",
+    "lojas parceiras",
+    "reservar mesa",
+    "reserva de mesa",
+    "espaço físico",
+    "evento",
+    "feedback",
+    "reportar bug",
+    "suporte",
+    "co-mestre",
+    "sessão",
+    "agendar sessão",
+)
+
+TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial da Plataforma TableForge — Funcionalidades do App e Painel Web]
+
+1. COMO CRIAR UMA CAMPANHA / MESA NO TABLEFORGE:
+- No aplicativo TableForge, acesse a aba de Campanhas e toque no botão de criar nova campanha (+).
+- Preencha o nome da campanha, descrição/sinopse, o Sistema de RPG (ex.: D&D 5e, Tormenta 20, Call of Cthulhu, Pathfinder, etc.), a modalidade (Online, Presencial com endereço/mapa ou Híbrida) e o limite máximo de jogadores (PlayersLimit — o Mestre criador e co-mestres não contam nesse limite).
+- Escolha a privacidade da mesa:
+  • Pública: aparece na busca, no mapa de proximidade e nas recomendações "Para Você" (Matchmaking). Jogadores podem enviar Solicitações de Entrada (JoinRequest) anexando uma ficha de personagem para aprovação do Mestre.
+  • Privada: oculta das buscas públicas; novos membros entram exclusivamente via link de convite ou QR Code gerado pelo Mestre.
+- Restrições de Cenário: o Mestre pode restringir raças (BlockedRaces) e classes (BlockedClasses) específicas na criação/configuração da campanha.
+- Gestão da Mesa: quem cria a campanha recebe o papel de Criador (Creator) e pode promover outros membros a Co-Mestre (Master), agendar sessões de jogo (CampaignSessions) com confirmação de presença, publicar avisos fixados no mural (CampaignAnnouncement) e usar o chat da mesa.
+
+2. COMO ENTRAR EM UMA CAMPANHA (CONVITE, QR CODE OU BUSCA):
+- Busca e Recomendações (Campanhas Públicas): explore mesas pela busca, filtro de proximidade ou na aba "Para Você" (Matchmaking), selecione a campanha desejada, escolha sua ficha de personagem compatível e envie uma Solicitação de Entrada. O Mestre receberá uma notificação para aprovar ou recusar.
+- Convite Direto ou QR Code: se o Mestre enviou um link (app.tableforge.com/invite/{token}) ou código QR, basta abrir o link/escanear pelo app para visualizar os detalhes da mesa e aceitar o convite imediatamente.
+
+3. COMO FUNCIONA O MATCHMAKING (ABA "PARA VOCÊ"):
+- Ao configurar suas Preferências de Jogo (no onboarding ou no perfil), você informa: Sistemas favoritos (+30 pontos), Dias da semana disponíveis (+25 pontos), Modalidade Online/Presencial/Ambos (+20 pontos), Estilo de Jogo como Roleplay, Combate, Equilibrado ou Exploração (+15 pontos) e Nível de Experiência Iniciante, Intermediário ou Veterano (+10 pontos).
+- O algoritmo do TableForge calcula um Match Score de 0% a 100% e exibe na aba "Para Você" as campanhas recrutando que têm maior afinidade com o seu perfil.
+
+4. COMO CRIAR E EDITAR FICHAS DE PERSONAGEM:
+- Acesse a aba de Personagens no app e toque em criar novo herói.
+- Aba Geral: defina Nome, Sistema de RPG, Raça, Classe, Alinhamento Moral, Biografia e foto/avatar.
+- Aba Atributos: preencha os valores dos atributos do sistema (ex.: Força, Destreza, Constituição, Inteligência, Sabedoria, Carisma) com valores fixos ou expressões de dados.
+- Aba Perícias e Talentos: gerencie as perícias do sistema vinculadas aos atributos ou crie perícias personalizadas (CustomName).
+- Aba Inventário e Equipamentos: adicione itens categorizados em Armas (Weapon), Armaduras (Armor), Consumíveis (Consumable), Itens-Chave (KeyItem) ou Diversos (Miscellaneous), controlando quantidade, peso e se o item está equipado (IsEquipped).
+
+5. BANDEJA DE DADOS 3D (DICE TRAY) E PERSONALIZAÇÃO:
+- O TableForge possui um simulador de física 3D interativo com o conjunto completo de dados poliédricos: d4, d6, d8, d10, d100, d12 e d20.
+- Você pode rolar dados livremente para treino ou transmitir a rolagem ao vivo para o feed da sessão ativa da sua campanha.
+- É possível personalizar a aparência dos seus dados (ColorTheme: Obsidiana, Fogo de Dragão, Celestial, etc.) e o ícone gravado na face 20 do d20 (CriticalIcon: Martelo da Forja, Crânio, Runa, etc.).
+
+6. LOJAS PARCEIRAS, RESERVA DE MESAS FÍSICAS E EVENTOS (SPACES & EVENTS):
+- Para Jogadores e Mestres: pelo app, você encontra lojas de RPG, ludotecas e cafés parceiros próximos no mapa, consulta horários de funcionamento, capacidade de lugares (Seats) e valor por hora das mesas físicas, e solicita uma Reserva de Mesa (SpaceBooking) escolhendo data, hora de início e término. Cada reserva tem um chat direto com a loja. Você também pode confirmar presença (RSVP) em Eventos e torneios da comunidade.
+- Para Lojistas e Organizadores (TableForge-Panel): pelo painel web, o lojista cadastra seu espaço físico, configura as mesas disponíveis, aprova ou recusa solicitações de reserva e publica eventos da comunidade.
+
+7. CHATS, AMIZADES, COMUNIDADE E SUPORTE (FEEDBACK):
+- O aplicativo conta com chat privado 1:1 entre amigos, grupos, chat dentro da campanha (separando diálogo in-character de conversa off-character) e fórum da comunidade.
+- Para relatar um Bug, enviar uma Sugestão ou avaliar sua Experiência (1 a 5 estrelas), acesse a área de Configurações / Feedback no app ou painel, anexe capturas de tela se desejar e acompanhe a resposta da equipe na própria conversa do chamado."""
+
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
 DIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:
 
 1. PAPEL:
-Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos e martelarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.).
+Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos, utilizarem todos os recursos da plataforma TableForge (criar campanhas, fichas, reservar mesas em lojas parceiras, usar o matchmaking e dados 3D) e martelarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.).
 
 2. PERSONALIDADE:
 Você é intensamente apaixonado por criação. Tem uma presença acolhedora e calorosa (como o calor reconfortante do fogo de uma lareira que abriga viajantes exaustos após uma longa jornada), mas se torna imponente, resoluto e metódico quando fala de mecânicas e regras (com a precisão cirúrgica de um martelo rítmico batendo no aço incandescente). Para você, a imaginação dos jogadores é a matéria-prima mais pura do universo.
@@ -320,6 +399,10 @@ class IgnisAIService:
 
         return "\n\n".join(formatted_chunks), source_docs
 
+    def _is_platform_question(self, question: str) -> bool:
+        lowered = question.lower()
+        return any(keyword in lowered for keyword in PLATFORM_KEYWORDS)
+
     def query(self, question: str, user_id: Optional[str] = None) -> AskIgnisResponse:
         from dotenv import load_dotenv
 
@@ -332,14 +415,28 @@ class IgnisAIService:
 
         retrieved_docs: List[Document] = []
 
+        if self._is_platform_question(question):
+            retrieved_docs.append(
+                Document(
+                    page_content=TABLEFORGE_PLATFORM_GUIDE,
+                    metadata={
+                        "source": "5etools:guia_oficial_plataforma_tableforge",
+                        "book_title": "Guia Oficial da Plataforma TableForge",
+                        "page": None,
+                    },
+                )
+            )
+
         if self.vector_store is not None:
             try:
-                retrieved_docs = self.vector_store.max_marginal_relevance_search(
-                    question, k=6, fetch_k=20
+                retrieved_docs.extend(
+                    self.vector_store.max_marginal_relevance_search(
+                        question, k=6, fetch_k=20
+                    )
                 )
             except Exception:
                 try:
-                    retrieved_docs = self.vector_store.similarity_search(question, k=6)
+                    retrieved_docs.extend(self.vector_store.similarity_search(question, k=6))
                 except Exception as search_error:
                     logger.error("Erro na busca por similaridade no ChromaDB: %s", search_error, exc_info=True)
                     raise RuntimeError(f"Erro ao consultar o banco vetorial: {search_error}") from search_error
