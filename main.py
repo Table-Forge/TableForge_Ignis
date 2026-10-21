@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Security, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from models.schemas import (
@@ -118,12 +118,6 @@ bearer_scheme = HTTPBearer(
     scheme_name="BearerAuth",
     description="Chave de serviço (`IGNIS_API_KEY`) enviada pelo TableForge_Backend no formato `Bearer <chave>`.",
 )
-api_key_header_scheme = APIKeyHeader(
-    name="X-Api-Key",
-    auto_error=False,
-    scheme_name="ApiKeyHeader",
-    description="Chave de serviço (`IGNIS_API_KEY`) enviada diretamente no header `X-Api-Key`.",
-)
 
 
 def generate_error_id() -> str:
@@ -151,17 +145,12 @@ def extract_client_ip(request: Request) -> str:
 
 async def verify_ignis_api_key(
     bearer: Optional[HTTPAuthorizationCredentials] = Security(bearer_scheme),
-    api_key_header: Optional[str] = Security(api_key_header_scheme),
 ) -> None:
     expected_key = os.getenv("IGNIS_API_KEY", "").strip()
     if not expected_key:
         return
 
-    provided_key = ""
-    if bearer and bearer.credentials:
-        provided_key = bearer.credentials.strip()
-    elif api_key_header:
-        provided_key = api_key_header.strip()
+    provided_key = bearer.credentials.strip() if bearer and bearer.credentials else ""
 
     if not provided_key or not secrets.compare_digest(provided_key, expected_key):
         raise HTTPException(
@@ -229,7 +218,7 @@ app.add_middleware(
     allow_origins=allowed_origins or ["*"],
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Api-Key"],
+    allow_headers=["Authorization", "Content-Type"],
     expose_headers=["Retry-After"],
 )
 

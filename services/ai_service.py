@@ -189,7 +189,19 @@ TABLEFORGE_PLATFORM_GUIDE = """[Guia Oficial Completo da Plataforma TableForge �
 - Meu Plano: visualizar detalhes do seu plano e assinatura.
 - Tema do App: alternar entre tema Escuro (Dark), Claro (Light) ou Automático do sistema.
 - Idioma: escolher entre Português, Inglês, Espanhol ou padrão do dispositivo.
-- Sobre, Central de Ajuda (FAQs) e Termos e Condições: consultar a versão instalada do app (no rodapé das Configurações), perguntas frequentes e os Termos de Uso aceitos."""
+- Sobre, Central de Ajuda (FAQs) e Termos e Condições: consultar a versão instalada do app (no rodapé das Configurações), perguntas frequentes e os Termos de Uso aceitos.
+
+10. PAINEL WEB (TABLEFORGE-PANEL) — MÓDULOS DE LOJISTA E ADMINISTRAÇÃO:
+- Para Lojistas / Organizadores de Espaço (Organizer):
+  • Dashboard (/): visão geral de movimentação e gráficos.
+  • Meus Espaços (/my-spaces): cadastro completo do estabelecimento, endereço no mapa, horários de funcionamento, comodidades e inventário de mesas físicas.
+  • Minhas Reservas (/my-bookings): painel para aprovar ou recusar (informando o motivo) reservas de mesas feitas pelos jogadores no app e conversar pelo chat da reserva.
+  • Eventos (/events): publicação e gerenciamento de torneios, encontros e sessões especiais.
+- Para Administradores (Admin):
+  • Gestão de Catálogo de RPG: Sistemas de Jogo (/gamesystems), Classes (/classes) e Raças (/races).
+  • Gestão da Comunidade e Conteúdo: Campanhas (/campaigns), Espaços (/spaces), Usuários (/users), Banners da tela inicial (/banners) e Galeria de Imagens (/images).
+  • Suporte e Triagem (/user-feedbacks e /user-feedbacks/dashboard): dashboard de feedbacks, definição de prioridade/status e resposta direta aos chamados dos usuários.
+  • Governança e Auditoria: Termos e Condições versionados (/settings/terms), Logs do sistema (/logs) e Histórico de Requisições (/request-history)."""
 
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
