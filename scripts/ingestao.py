@@ -431,10 +431,11 @@ def ingest_5etools_database(
             total_mod_chunks = len(chunks)
             for b_idx in range(0, total_mod_chunks, batch_size):
                 batch = chunks[b_idx : b_idx + batch_size]
+                batch_ids = [f"{source_key}::chunk_{b_idx + i}" for i in range(len(batch))]
                 done = min(b_idx + len(batch), total_mod_chunks)
                 prog = format_progress_bar(done, total_mod_chunks)
                 print(f"\r     💾 Salvando {label}: {prog}   ", end="", flush=True)
-                vector_store.add_documents(batch)
+                vector_store.add_documents(batch, ids=batch_ids)
             print()
             total_added_chunks += total_mod_chunks
         except Exception as err:
@@ -520,10 +521,11 @@ def ingest_pf2etools_database(
             total_mod_chunks = len(chunks)
             for b_idx in range(0, total_mod_chunks, batch_size):
                 batch = chunks[b_idx : b_idx + batch_size]
+                batch_ids = [f"{source_key}::chunk_{b_idx + i}" for i in range(len(batch))]
                 done = min(b_idx + len(batch), total_mod_chunks)
                 prog = format_progress_bar(done, total_mod_chunks)
                 print(f"\r     💾 Salvando {label}: {prog}   ", end="", flush=True)
-                vector_store.add_documents(batch)
+                vector_store.add_documents(batch, ids=batch_ids)
             print()
             total_added_chunks += total_mod_chunks
         except Exception as err:
@@ -613,16 +615,55 @@ def ingest_lancer_database(
             total_mod_chunks = len(chunks)
             for b_idx in range(0, total_mod_chunks, batch_size):
                 batch = chunks[b_idx : b_idx + batch_size]
+                batch_ids = [f"{source_key}::chunk_{b_idx + i}" for i in range(len(batch))]
                 done = min(b_idx + len(batch), total_mod_chunks)
                 prog = format_progress_bar(done, total_mod_chunks)
                 print(f"\r     💾 Salvando {label}: {prog}   ", end="", flush=True)
-                vector_store.add_documents(batch)
+                vector_store.add_documents(batch, ids=batch_ids)
             print()
             total_added_chunks += total_mod_chunks
         except Exception as err:
             print(f"\n     ⚠️ Aviso ao importar {label}: {err}")
 
     return total_added_chunks
+
+
+def fetch_url_content(url: str, headers: Dict[str, str]) -> Tuple[str, str]:
+    from urllib.parse import unquote
+
+    fandom_match = re.match(r"^(https?://[^/]+\.fandom\.com(?:/[a-z-]+)?)/wiki/(.+)$", url, flags=re.IGNORECASE)
+    if fandom_match:
+        base_wiki_url = fandom_match.group(1)
+        page_slug = unquote(fandom_match.group(2))
+        api_url = f"{base_wiki_url}/api.php"
+        resp = requests.get(
+            api_url,
+            params={
+                "action": "parse",
+                "page": page_slug,
+                "prop": "text",
+                "format": "json",
+                "redirects": "1",
+            },
+            headers=headers,
+            timeout=25,
+        )
+        resp.raise_for_status()
+        payload = resp.json().get("parse") or {}
+        title = payload.get("title") or page_slug
+        html_body = (payload.get("text") or {}).get("*", "")
+        soup = BeautifulSoup(html_body, "html.parser")
+        for tag in soup(["script", "style", "nav", "footer", "header", "noscript"]):
+            tag.decompose()
+        return str(title).strip(), clean_extracted_text(soup.get_text(separator="\n"))
+
+    resp = requests.get(url, headers=headers, timeout=25)
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "html.parser")
+    for tag in soup(["script", "style", "nav", "footer", "header", "noscript"]):
+        tag.decompose()
+    title = soup.title.string.strip() if soup.title and soup.title.string else url
+    return title, clean_extracted_text(soup.get_text(separator="\n"))
 
 
 def ingest_url_links(
@@ -642,7 +683,15 @@ def ingest_url_links(
 
     print(f"\n🌐 Verificando {len(urls)} links de SRDs/Wikis em {links_file.name}:")
     added_chunks = 0
-    headers = {"User-Agent": "Mozilla/5.0 (TableForge Ignis Knowledge Indexer)"}
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7",
+        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+    }
 
     for idx, url in enumerate(urls, start=1):
         if url in indexed_sources:
@@ -651,16 +700,7 @@ def ingest_url_links(
 
         print(f"  [{idx}/{len(urls)}] 🌍 Baixando link: {url}")
         try:
-            resp = requests.get(url, headers=headers, timeout=20)
-            resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "html.parser")
-
-            for tag in soup(["script", "style", "nav", "footer", "header", "noscript"]):
-                tag.decompose()
-
-            title = soup.title.string.strip() if soup.title and soup.title.string else url
-            raw_text = soup.get_text(separator="\n")
-            cleaned_text = clean_extracted_text(raw_text)
+            title, cleaned_text = fetch_url_content(url, headers)
 
             if len(cleaned_text) < 50:
                 print(f"     ⚠️ Conteúdo muito curto ou vazio em {url}")
@@ -675,10 +715,12 @@ def ingest_url_links(
                 chunk.page_content = f"[Fonte Web: {title} | URL: {url}]\n{chunk.page_content}"
 
             for b_idx in range(0, len(chunks), batch_size):
-                vector_store.add_documents(chunks[b_idx : b_idx + batch_size])
+                batch = chunks[b_idx : b_idx + batch_size]
+                batch_ids = [f"{url}::chunk_{b_idx + i}" for i in range(len(batch))]
+                vector_store.add_documents(batch, ids=batch_ids)
 
             added_chunks += len(chunks)
-            print(f"     ✅ Link indexado: {len(chunks)} chunks salvos.")
+            print(f"     ✅ Link indexado ({title}): {len(chunks)} chunks salvos.")
         except Exception as err:
             print(f"     ❌ Erro ao carregar link {url}: {err}")
 
@@ -749,45 +791,58 @@ def ingest_open5e_free_api(
     total_chunks = len(chunks)
     for batch_idx in range(0, total_chunks, batch_size):
         batch = chunks[batch_idx : batch_idx + batch_size]
+        batch_ids = [f"{OPEN5E_SOURCE_KEY}::chunk_{batch_idx + i}" for i in range(len(batch))]
         done_chunks = min(batch_idx + len(batch), total_chunks)
         progress = format_progress_bar(done_chunks, total_chunks)
         print(f"\r     💾 Salvando D&D 5e SRD (API) no ChromaDB: {progress}   ", end="", flush=True)
-        vector_store.add_documents(batch)
+        vector_store.add_documents(batch, ids=batch_ids)
     print(f"\n     ✅ Open5e API indexada com sucesso ({total_chunks} chunks)!")
     return total_chunks
 
 
 def get_indexed_stats(vector_store: Chroma) -> Tuple[Dict[str, int], Dict[str, int], int]:
+    pages_by_source: Dict[str, Set[int]] = {}
+    chunks_by_source: Dict[str, int] = {}
+    special_prefixes = (
+        "http://",
+        "https://",
+        "api:",
+        FIVETOOLS_SOURCE_PREFIX,
+        PF2ETOOLS_SOURCE_PREFIX,
+        LANCER_SOURCE_PREFIX,
+    )
     try:
-        existing_data = vector_store.get(include=["metadatas"])
-        metadatas = existing_data.get("metadatas") or []
-        pages_by_source: Dict[str, Set[int]] = {}
-        chunks_by_source: Dict[str, int] = {}
-        special_prefixes = (
-            "http",
-            "api:",
-            FIVETOOLS_SOURCE_PREFIX,
-            PF2ETOOLS_SOURCE_PREFIX,
-            LANCER_SOURCE_PREFIX,
-        )
-        for meta in metadatas:
-            if meta and "source" in meta:
-                raw_source = str(meta["source"])
-                source_name = (
-                    raw_source
-                    if raw_source.startswith(special_prefixes)
-                    else Path(raw_source).name
-                )
-                page_num = meta.get("page", 0)
-                if source_name not in pages_by_source:
-                    pages_by_source[source_name] = set()
-                    chunks_by_source[source_name] = 0
-                chunks_by_source[source_name] += 1
-                if isinstance(page_num, int):
-                    pages_by_source[source_name].add(page_num)
+        collection = vector_store._collection
+        total_records = collection.count()
+        page_size = 5000
+
+        for offset in range(0, total_records, page_size):
+            batch_data = collection.get(
+                include=["metadatas"],
+                limit=page_size,
+                offset=offset,
+            )
+            metadatas = batch_data.get("metadatas") or []
+            for meta in metadatas:
+                if meta and "source" in meta:
+                    raw_source = str(meta["source"]).strip()
+                    source_name = (
+                        raw_source
+                        if raw_source.startswith(special_prefixes)
+                        else Path(raw_source).name
+                    )
+                    page_num = meta.get("page", 0)
+                    if source_name not in pages_by_source:
+                        pages_by_source[source_name] = set()
+                        chunks_by_source[source_name] = 0
+                    chunks_by_source[source_name] += 1
+                    if isinstance(page_num, int):
+                        pages_by_source[source_name].add(page_num)
+
         page_counts = {src: len(pages) for src, pages in pages_by_source.items()}
-        return page_counts, chunks_by_source, len(metadatas)
-    except Exception:
+        return page_counts, chunks_by_source, total_records
+    except Exception as err:
+        print(f"⚠️ Aviso ao consultar índice existente: {err}", file=sys.stderr)
         return {}, {}, 0
 
 
@@ -987,6 +1042,7 @@ def run_ingestion(
 
                 for batch_idx in range(0, total_book_chunks, batch_size):
                     batch = book_chunks[batch_idx : batch_idx + batch_size]
+                    batch_ids = [f"{pdf_path.name}::chunk_{batch_idx + i}" for i in range(len(batch))]
                     done_chunks = min(batch_idx + len(batch), total_book_chunks)
                     save_progress = format_progress_bar(done_chunks, total_book_chunks)
                     print(
@@ -994,7 +1050,7 @@ def run_ingestion(
                         end="",
                         flush=True,
                     )
-                    vector_store.add_documents(batch)
+                    vector_store.add_documents(batch, ids=batch_ids)
                 print()
 
                 total_new_chunks += total_book_chunks
