@@ -8,3 +8,6 @@ venv/
 chroma_db/
 docs/*.pdf
 .DS_Store
+firebase-service-account.json
+*firebase-adminsdk*.json
+*tableforgeprod-*.json

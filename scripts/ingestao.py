@@ -1,21 +1,26 @@
+import argparse
+import base64
+import json
+import logging
 import os
+from pathlib import Path
 import re
+import shutil
 import sys
 import time
-import shutil
-import logging
-import argparse
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-import numpy as np
-import requests
 from bs4 import BeautifulSoup
-from pypdf import PdfReader
-from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_huggingface import HuggingFaceEmbeddings
+from dotenv import load_dotenv
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+import numpy as np
+from pypdf import PdfReader
+import requests
+
+load_dotenv(override=True)
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
@@ -1076,6 +1081,158 @@ def run_ingestion(
     print("=" * 70)
 
 
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _find_service_account_json(base_dir: Path) -> Optional[Path]:
+    env_path = os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH", "").strip()
+    if env_path and Path(env_path).is_file():
+        return Path(env_path)
+
+    direct_path = base_dir / "firebase-service-account.json"
+    if direct_path.is_file():
+        return direct_path
+
+    search_dirs = [base_dir, Path.home() / "Downloads"]
+    candidates: List[Path] = []
+    for folder in search_dirs:
+        if not folder.exists():
+            continue
+        for json_file in folder.glob("*.json"):
+            if json_file.name in ("firebase.json", "package.json", "tsconfig.json"):
+                continue
+            try:
+                content = json.loads(json_file.read_text(encoding="utf-8"))
+                if (
+                    isinstance(content, dict)
+                    and content.get("type") == "service_account"
+                    and "private_key" in content
+                    and content.get("project_id") in ("tableforgeprod", "tableforgedev")
+                ):
+                    candidates.append(json_file)
+            except Exception:
+                continue
+
+    if candidates:
+        candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return candidates[0]
+    return None
+
+
+def _get_gcp_access_token(sa_data: Dict[str, Any]) -> str:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    now = int(time.time())
+    header = {"alg": "RS256", "typ": "JWT"}
+    payload = {
+        "iss": sa_data["client_email"],
+        "scope": "https://www.googleapis.com/auth/devstorage.read_write",
+        "aud": sa_data.get("token_uri", "https://oauth2.googleapis.com/token"),
+        "iat": now,
+        "exp": now + 3600,
+    }
+
+    signing_input = (
+        f"{_b64url_encode(json.dumps(header).encode('utf-8'))}."
+        f"{_b64url_encode(json.dumps(payload).encode('utf-8'))}"
+    ).encode("ascii")
+
+    private_key = serialization.load_pem_private_key(
+        sa_data["private_key"].encode("utf-8"),
+        password=None,
+    )
+    signature = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+    jwt_assertion = f"{signing_input.decode('ascii')}.{_b64url_encode(signature)}"
+
+    resp = requests.post(
+        sa_data.get("token_uri", "https://oauth2.googleapis.com/token"),
+        data={
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": jwt_assertion,
+        },
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
+
+
+def upload_chroma_to_firebase(chroma_directory: Path, base_dir: Path) -> None:
+    print("=" * 70)
+    print("☁️  TableForge_Ignis - Sincronização do ChromaDB com Firebase Storage")
+    print("=" * 70)
+
+    if not chroma_directory.exists():
+        print(f"⚠️ Pasta do banco vetorial não encontrada em: {chroma_directory.resolve()}")
+        return
+
+    sa_path = _find_service_account_json(base_dir)
+    if sa_path is None:
+        print(
+            "⚠️ Arquivo JSON da Conta de Serviço do Firebase não encontrado!\n"
+            "👉 Coloque o arquivo JSON que você baixou do Google Cloud na pasta:\n"
+            f"   {base_dir / 'firebase-service-account.json'}\n"
+            "   (ou mantenha-o na sua pasta Downloads) e rode o comando novamente."
+        )
+        return
+
+    sa_data = json.loads(sa_path.read_text(encoding="utf-8"))
+    project_id = sa_data.get("project_id", "tableforgeprod")
+    bucket_name = os.getenv("FIREBASE_STORAGE_BUCKET", f"{project_id}.firebasestorage.app").strip()
+
+    print(f"🔑 Conta de serviço detectada : {sa_path.name} ({sa_data.get('client_email')})")
+    print(f"🪣 Bucket de destino          : gs://{bucket_name}/chroma_db/")
+
+    try:
+        access_token = _get_gcp_access_token(sa_data)
+    except Exception as exc:
+        print(f"❌ Falha ao autenticar no Google Cloud: {exc}")
+        return
+
+    files_to_upload = [f for f in chroma_directory.rglob("*") if f.is_file()]
+    if not files_to_upload:
+        print("⚠️ Nenhum arquivo encontrado dentro de chroma_db para enviar.")
+        return
+
+    total_bytes = sum(f.stat().st_size for f in files_to_upload)
+    print(f"📦 Enviando {len(files_to_upload)} arquivo(s) ({total_bytes / (1024 * 1024):.2f} MB no total)...\n")
+
+    uploaded_count = 0
+    for idx, file_path in enumerate(files_to_upload, start=1):
+        rel_path = file_path.relative_to(chroma_directory).as_posix()
+        object_name = f"chroma_db/{rel_path}"
+        size_mb = file_path.stat().st_size / (1024 * 1024)
+        print(f"  [{idx}/{len(files_to_upload)}] ⬆️  Enviando {object_name} ({size_mb:.2f} MB)...", end="", flush=True)
+
+        try:
+            with open(file_path, "rb") as file_stream:
+                upload_resp = requests.post(
+                    f"https://storage.googleapis.com/upload/storage/v1/b/{bucket_name}/o",
+                    params={"uploadType": "media", "name": object_name},
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "Content-Type": "application/octet-stream",
+                    },
+                    data=file_stream,
+                    timeout=900,
+                )
+            if upload_resp.status_code in (200, 201):
+                print(" ✅ Concluído!")
+                uploaded_count += 1
+            else:
+                print(f" ❌ Erro HTTP {upload_resp.status_code}: {upload_resp.text[:200]}")
+        except Exception as err:
+            print(f" ❌ Falha no upload: {err}")
+
+    print("\n" + "=" * 70)
+    if uploaded_count == len(files_to_upload):
+        print(f"🎉 Sucesso! Todos os {uploaded_count} arquivos do chroma_db estão salvos no Firebase Storage!")
+    else:
+        print(f"⚠️ Upload finalizado parcialmente ({uploaded_count}/{len(files_to_upload)} arquivos enviados).")
+    print("=" * 70)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Script de ingestão de PDFs, Links e APIs para o TableForge_Ignis")
     parser.add_argument(
@@ -1093,6 +1250,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Processa apenas as bases web (5e.tools, Pf2eTools, Lancer, Open5e e docs/links.txt)",
     )
+    parser.add_argument(
+        "--upload-firebase",
+        action="store_true",
+        help="Envia toda a pasta chroma_db local diretamente para o Firebase Storage (tableforgeprod)",
+    )
     args = parser.parse_args()
 
     base_dir = Path(__file__).resolve().parent.parent
@@ -1102,6 +1264,8 @@ if __name__ == "__main__":
 
     if args.status:
         show_database_status(default_chroma, collection)
+    elif args.upload_firebase:
+        upload_chroma_to_firebase(default_chroma, base_dir)
     else:
         run_ingestion(
             docs_directory=default_docs,
