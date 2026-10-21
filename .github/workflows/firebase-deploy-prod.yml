@@ -26,7 +26,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IGNIS_API_KEY: ${{ secrets.IGNIS_API_KEY }}
-          SWAGGER_ROUTE_PREFIX: ${{ vars.SWAGGER_ROUTE_PREFIX || 'docs' }}
+          SWAGGER_ROUTE_PREFIX: ${{ vars.SWAGGER_ROUTE_PREFIX || 'swagger' }}
         run: |
           gcloud run deploy tableforge-ignis \
             --source . \

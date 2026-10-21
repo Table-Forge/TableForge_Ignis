@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Security, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -171,9 +171,11 @@ async def verify_ignis_api_key(
 
 
 def resolve_swagger_prefix() -> Optional[str]:
-    raw_prefix = os.getenv("SWAGGER_ROUTE_PREFIX", "docs").strip().strip("/")
+    raw_prefix = os.getenv("SWAGGER_ROUTE_PREFIX", "swagger").strip().strip("/")
     if not raw_prefix or raw_prefix.lower() in ("none", "false", "disabled"):
         return None
+    if raw_prefix.endswith("/index.html"):
+        raw_prefix = raw_prefix[: -len("/index.html")].strip("/")
     return f"/{raw_prefix}"
 
 
@@ -183,7 +185,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     swagger_path = resolve_swagger_prefix()
     logger.info("🔥 Inicializando o microsserviço TableForge_Ignis...")
     if swagger_path:
-        logger.info("📖 Swagger UI disponível em: http://localhost:%s%s", port, swagger_path)
+        logger.info("📖 Swagger UI disponível em: http://localhost:%s%s/index.html", port, swagger_path)
     try:
         service = get_ai_service()
         logger.info(
@@ -197,21 +199,27 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 swagger_prefix = resolve_swagger_prefix()
+swagger_docs_url = f"{swagger_prefix}/index.html" if swagger_prefix else None
 
 app = FastAPI(
     title="TableForge Ignis AI",
     version="1.0.0",
     description=SWAGGER_DESCRIPTION,
     openapi_tags=OPENAPI_TAGS,
-    docs_url=swagger_prefix,
+    docs_url=swagger_docs_url,
     redoc_url=f"{swagger_prefix}/redoc" if swagger_prefix else None,
-    openapi_url=f"{swagger_prefix}/openapi.json" if swagger_prefix else None,
+    openapi_url=f"{swagger_prefix}/v1/swagger.json" if swagger_prefix else None,
     swagger_ui_parameters={
         "persistAuthorization": True,
         "displayRequestDuration": True,
     },
     lifespan=lifespan,
 )
+
+if swagger_prefix and swagger_docs_url:
+    @app.get(swagger_prefix, include_in_schema=False)
+    async def redirect_to_swagger_index() -> RedirectResponse:
+        return RedirectResponse(url=swagger_docs_url)
 
 raw_origins = os.getenv("CORS_ALLOWED_ORIGINS", "*").strip()
 allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
