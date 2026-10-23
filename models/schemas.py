@@ -242,6 +242,7 @@ class IgnisProviderEntry(BaseModel):
     id: str = Field(..., min_length=1, max_length=64, description="Identificador estável da entrada (gerado pelo Painel)")
     provider: IgnisProviderId = Field(..., description="Provedor da chave e do modelo")
     model: str = Field(..., min_length=1, max_length=120, description="Identificador do modelo no provedor")
+    fallback_model: Optional[str] = Field(default=None, max_length=120, description="Modelo de contingência para este provedor")
     api_key: Optional[str] = Field(
         default=None,
         exclude=True,

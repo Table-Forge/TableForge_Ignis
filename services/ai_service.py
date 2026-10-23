@@ -599,6 +599,7 @@ class IgnisAIService:
                     "id": str(item["id"]),
                     "provider": str(item["provider"]),
                     "model": str(item["model"]),
+                    "fallback_model": str(item["fallback_model"]) if item.get("fallback_model") else None,
                     "api_key": self.secret_box.open(item.get("api_key_encrypted")),
                 }
             )
@@ -613,7 +614,7 @@ class IgnisAIService:
                 raise ValueError(
                     f"Informe a chave de API do provedor {PROVIDER_NAMES.get(entry.provider, entry.provider)} ({entry.model})."
                 )
-            merged.append({"id": entry.id, "provider": entry.provider, "model": entry.model, "api_key": api_key})
+            merged.append({"id": entry.id, "provider": entry.provider, "model": entry.model, "fallback_model": (entry.fallback_model or "").strip() or None, "api_key": api_key})
         return merged
 
     def _provider_views(self) -> List[IgnisProviderEntry]:
@@ -622,6 +623,7 @@ class IgnisAIService:
                 id=provider["id"],
                 provider=provider["provider"],
                 model=provider["model"],
+                fallback_model=provider.get("fallback_model"),
                 has_api_key=bool(provider["api_key"]),
                 api_key_hint=provider["api_key"][-4:] if provider["api_key"] else "",
             )
@@ -640,6 +642,7 @@ class IgnisAIService:
                     "id": provider["id"],
                     "provider": provider["provider"],
                     "model": provider["model"],
+                    "fallback_model": provider.get("fallback_model"),
                     "api_key_encrypted": self.secret_box.seal(provider["api_key"]) if provider["api_key"] else None,
                 }
                 for provider in self.providers
@@ -747,6 +750,12 @@ class IgnisAIService:
             spec = LLM_PROVIDERS[entry.provider]
             base_url = os.getenv(spec.base_url_env) or spec.default_base_url
             candidates.append(LlmCandidate(entry, self._build_chat_model(entry.model, provider["api_key"], base_url)))
+            fallback_model = provider.get("fallback_model")
+            if fallback_model and fallback_model != entry.model:
+                fallback_entry = LlmChainEntry(entry.provider, fallback_model)
+                candidates.append(
+                    LlmCandidate(fallback_entry, self._build_chat_model(fallback_model, provider["api_key"], base_url))
+                )
         return candidates
 
     def _init_llm_chain(self) -> List[LlmCandidate]:
