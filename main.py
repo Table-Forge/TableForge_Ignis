@@ -1,3 +1,4 @@
+import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 import logging
@@ -345,7 +346,8 @@ async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnis
 
     try:
         service = get_ai_service()
-        response = service.query(
+        response = await asyncio.to_thread(
+            service.query,
             question=payload.question,
             user_id=user_identifier,
             client_source=client_source,

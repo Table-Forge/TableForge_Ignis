@@ -569,7 +569,7 @@ class IgnisAIService:
             from duckduckgo_search import DDGS
 
             search_query = f"{question} RPG regras rules SRD"
-            with DDGS() as ddgs:
+            with DDGS(timeout=4) as ddgs:
                 results = list(ddgs.text(search_query, max_results=3))
                 for item in results:
                     title = item.get("title", "Fonte Web RPG")
@@ -703,7 +703,9 @@ class IgnisAIService:
 
         retrieved_docs: List[Document] = []
 
-        if self._is_platform_question(question):
+        is_platform = self._is_platform_question(question)
+
+        if is_platform:
             if is_panel:
                 retrieved_docs.append(
                     Document(
@@ -727,7 +729,7 @@ class IgnisAIService:
                     )
                 )
 
-        if self.vector_store is not None:
+        if not is_platform and self.vector_store is not None:
             try:
                 retrieved_docs.extend(
                     self.vector_store.max_marginal_relevance_search(
@@ -741,7 +743,7 @@ class IgnisAIService:
                     logger.error("Erro na busca por similaridade no ChromaDB: %s", search_error, exc_info=True)
                     raise RuntimeError(f"Erro ao consultar o banco vetorial: {search_error}") from search_error
 
-        if len(retrieved_docs) < 3 and self.enable_web_search:
+        if not is_platform and len(retrieved_docs) < 3 and self.enable_web_search:
             retrieved_docs.extend(self._fetch_external_fallback_docs(question))
 
         if not retrieved_docs:
@@ -771,7 +773,8 @@ class IgnisAIService:
             raise RuntimeError(f"Erro no processamento da IA: {llm_error}") from llm_error
 
         if (
-            "ainda não iluminaram esses pergaminhos" in raw_answer
+            not is_platform
+            and "ainda não iluminaram esses pergaminhos" in raw_answer
             and self.enable_web_search
             and not any(str(d.metadata.get("source", "")).startswith("http") for d in retrieved_docs)
         ):
