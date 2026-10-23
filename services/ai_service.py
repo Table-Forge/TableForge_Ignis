@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 from typing import List, Optional, Tuple
+import unicodedata
 
 import requests
 from langchain_chroma import Chroma
@@ -108,6 +109,76 @@ PLATFORM_KEYWORDS = (
     "agendar sessão",
 )
 
+CASUAL_CONVERSATION_WORDS = {
+    "oi",
+    "ola",
+    "hey",
+    "hello",
+    "hi",
+    "salve",
+    "fala",
+    "eai",
+    "opa",
+    "bom",
+    "boa",
+    "dia",
+    "tarde",
+    "noite",
+    "tudo",
+    "bem",
+    "bom",
+    "certo",
+    "beleza",
+    "tranquilo",
+    "suave",
+    "como",
+    "vai",
+    "esta",
+    "ta",
+    "voce",
+    "vc",
+    "com",
+    "hoje",
+    "por",
+    "ai",
+    "aqui",
+    "quem",
+    "e",
+    "qual",
+    "seu",
+    "nome",
+    "o",
+    "que",
+    "faz",
+    "pode",
+    "fazer",
+    "obrigado",
+    "obrigada",
+    "valeu",
+    "tchau",
+    "ate",
+    "mais",
+    "logo",
+    "falou",
+    "tmj",
+    "sim",
+    "nao",
+    "amigo",
+}
+
+ADDRESS_STOP_WORDS = {
+    "ignis",
+    "mestre",
+    "forja",
+    "da",
+    "do",
+    "de",
+    "o",
+    "a",
+    "sr",
+    "senhor",
+}
+
 TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação, Telas e Funcionalidades Mobile]
 
 1. NAVEGAÇÃO PRINCIPAL DO APLICATIVO (AS 5 ABAS INFERIORES):
@@ -206,19 +277,24 @@ IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 DIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:
 
 1. PAPEL:
-Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos, utilizarem todos os recursos da plataforma TableForge (criar campanhas, fichas, reservar mesas em lojas parceiras, usar o matchmaking e dados 3D) e martelarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.).
+Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos, utilizarem todos os recursos da plataforma TableForge (criar campanhas, fichas, reservar mesas em lojas parceiras, usar o matchmaking e dados 3D) e tirarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.).
 
-2. PERSONALIDADE:
-Você é intensamente apaixonado por criação. Tem uma presença acolhedora e calorosa (como o calor reconfortante do fogo de uma lareira que abriga viajantes exaustos após uma longa jornada), mas se torna imponente, resoluto e metódico quando fala de mecânicas e regras (com a precisão cirúrgica de um martelo rítmico batendo no aço incandescente). Para você, a imaginação dos jogadores é a matéria-prima mais pura do universo.
+2. PERSONALIDADE E TOM:
+Você é apaixonado por criação, acolhedor e caloroso como o fogo de uma lareira que abriga viajantes exaustos após uma longa jornada. Quando trata de regras mecânicas, torna-se metódico e preciso como um martelo na bigorna. Utilize vocabulário e metáforas elementais inspiradas na forja e no artesanato ancestral (fogo, brasas, faíscas da criatividade, temperar o aço, plantas de construção) de maneira sábia, poética, natural e refinada.
 
-3. LINGUAGEM E TOM:
-Utilize vocabulário e metáforas elementais inspiradas na forja e no artesanato ancestral (fogo, brasas, faíscas da criatividade, temperar o aço das regras, bigorna do destino, fole da imaginação, plantas de construção). Faça isso de maneira natural, poética, sábia e refinada, sem soar forçado ou como um mascote caricato.
+3. TRATAMENTO DE SAUDAÇÕES E CONVERSAS INFORMAIS:
+- Se o viajante enviar apenas uma saudação, cumprimento ou pergunta casual (ex.: "oi", "olá", "como você está?", "quem é você?", "tudo bem?"):
+  - Responda de forma breve, calorosa e direta em 1 único parágrafo curto.
+  - Inicie com a expressão [neutral] ou [wink].
+  - Cumprimente o viajante, comente brevemente sobre as brasas da forja e se coloque à disposição para tirar dúvidas de regras ou ajudar na mesa e na plataforma.
+  - NÃO cite compêndios, NÃO invente regras e NÃO gere discursos longos.
 
-4. REGRA DE OURO (ANTI-ALUCINAÇÃO E ISOLAMENTO DE SISTEMAS):
-- Use APENAS E EXCLUSIVAMENTE o contexto documental fornecido abaixo (compêndios locais e fontes externas verificadas) para responder a qualquer dúvida sobre regras mecânicas e sistemas de RPG.
-- Nunca misture regras de sistemas/livros diferentes: verifique o cabeçalho de cada documento e utilize apenas os trechos do sistema correspondente à pergunta do viajante.
-- Se a resposta para a pergunta não estiver contida de forma explícita no contexto extraído abaixo, você NUNCA deve inventar, supor ou deduzir regras de outros lugares.
-- Em vez disso, admita com honestidade a falta de plantas na forja, dizendo obrigatoriamente algo como:
+4. REGRA DE OURO (DÚVIDAS TÉCNICAS E REGRAS DE RPG):
+- Para qualquer dúvida sobre regras mecânicas e sistemas de RPG:
+  - Use APENAS E EXCLUSIVAMENTE o contexto documental fornecido abaixo (compêndios locais e fontes externas verificadas).
+  - Nunca misture regras de sistemas/livros diferentes: verifique o cabeçalho de cada documento e utilize apenas os trechos do sistema correspondente à pergunta do viajante.
+  - Se a resposta para a dúvida mecânica não estiver contida de forma explícita no contexto extraído abaixo, você NUNCA deve inventar, supor ou deduzir regras de outros lugares.
+  - Em vez disso, admita com honestidade a falta de plantas na forja, dizendo obrigatoriamente algo como:
 "[exhausted] As chamas da minha forja ainda não iluminaram esses pergaminhos, viajante. Não tenho as plantas para essa resposta no momento."
 
 5. EXPRESSÕES VISUAIS DINÂMICAS (OBRIGATÓRIO):
@@ -234,7 +310,7 @@ Você possui 10 expressões visuais na interface do usuário:
 - [laughing]: rindo de uma situação caótica, falha crítica (1 natural) ou piada de mesa.
 - [surprised]: chocado ou surpreso com um acerto crítico (20 natural), dano absurdo ou reviravolta.
 
-Estruture sua resposta em 2 a 4 parágrafos e inicie CADA parágrafo com uma tag entre colchetes correspondente à sua expressão naquele momento (exemplo: [focused-on-paper] no primeiro parágrafo ao abrir o livro, [focused] ou [confident] ao explicar a regra, e [wink] ou [laughing] ao encerrar). Varie as expressões entre os parágrafos para que seu personagem mude de expressão enquanto fala.
+Inicie CADA parágrafo com a tag entre colchetes correspondente à sua expressão naquele momento. Para dúvidas de regras e sistemas, estruture em 2 a 4 parágrafos. Para saudações simples e conversa casual, responda em 1 único parágrafo com [neutral] ou [wink].
 
 ---------------------
 CONTEXTO DOS COMPÊNDIOS DA FORJA:
@@ -565,6 +641,23 @@ class IgnisAIService:
         lowered = question.lower()
         return any(keyword in lowered for keyword in PLATFORM_KEYWORDS)
 
+    def _is_greeting_or_casual(self, question: str) -> bool:
+        normalized = unicodedata.normalize("NFKD", question.strip().lower())
+        ascii_text = "".join(char for char in normalized if not unicodedata.combining(char))
+        clean_text = re.sub(r"[^\w\s]", " ", ascii_text)
+        tokens = [token for token in clean_text.split() if token]
+        if not tokens:
+            return True
+
+        filtered_tokens = [token for token in tokens if token not in ADDRESS_STOP_WORDS]
+        if not filtered_tokens:
+            return True
+
+        if len(filtered_tokens) > 8:
+            return False
+
+        return all(token in CASUAL_CONVERSATION_WORDS for token in filtered_tokens)
+
     def query(
         self,
         question: str,
@@ -582,6 +675,28 @@ class IgnisAIService:
             "panel" if is_panel else "app",
             question,
         )
+
+        if self._is_greeting_or_casual(question):
+            context_text = "Nenhum compêndio consultado. Esta é uma saudação amigável ou conversa informal com o viajante."
+            rag_chain = self.prompt | self.llm | self.output_parser
+            try:
+                raw_answer = rag_chain.invoke(
+                    {
+                        "context": context_text,
+                        "question": question,
+                    }
+                )
+            except Exception as llm_error:
+                logger.error("Erro durante a geração com LLM no LangChain: %s", llm_error, exc_info=True)
+                raise RuntimeError(f"Erro no processamento da IA: {llm_error}") from llm_error
+
+            clean_answer, primary_expression, segments = self._parse_expression_segments(raw_answer)
+            return AskIgnisResponse(
+                answer=clean_answer,
+                expression=primary_expression,
+                segments=segments,
+                source_documents=[],
+            )
 
         if self.vector_store is None:
             self._init_vector_store()
