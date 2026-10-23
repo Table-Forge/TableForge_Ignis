@@ -14,11 +14,14 @@ from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import numpy as np
 from pypdf import PdfReader
 import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from services.embeddings import build_embeddings, resolve_embeddings_provider
 
 load_dotenv(override=True)
 
@@ -877,11 +880,7 @@ def show_database_status(chroma_directory: Path, collection_name: str) -> None:
         print("⚠️ O banco vetorial ainda não existe em:", chroma_directory.resolve())
         return
 
-    embeddings = HuggingFaceEmbeddings(
-        model_name="all-MiniLM-L6-v2",
-        model_kwargs={"device": "cpu"},
-        encode_kwargs={"normalize_embeddings": True},
-    )
+    embeddings = build_embeddings()
     vector_store = Chroma(
         collection_name=collection_name,
         embedding_function=embeddings,
@@ -929,12 +928,8 @@ def run_ingestion(
     docs_directory.mkdir(parents=True, exist_ok=True)
     chroma_directory.mkdir(parents=True, exist_ok=True)
 
-    print("🧠 Inicializando HuggingFaceEmbeddings (modelo all-MiniLM-L6-v2)...")
-    embeddings = HuggingFaceEmbeddings(
-        model_name="all-MiniLM-L6-v2",
-        model_kwargs={"device": "cpu"},
-        encode_kwargs={"normalize_embeddings": True},
-    )
+    print(f"🧠 Inicializando embeddings (EMBEDDINGS_PROVIDER={resolve_embeddings_provider()})...")
+    embeddings = build_embeddings()
 
     vector_store = Chroma(
         collection_name=collection_name,

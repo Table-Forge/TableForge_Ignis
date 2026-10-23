@@ -22,6 +22,12 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
 
+      - name: Download ChromaDB snapshot to bake into the image
+        run: |
+          gcloud storage cp -r gs://tableforgeprod.firebasestorage.app/chroma_db . --project tableforgeprod
+          test -f chroma_db/chroma.sqlite3
+          du -sh chroma_db
+
       - name: Build and Deploy to Cloud Run
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -37,11 +43,13 @@ jobs:
             --allow-unauthenticated \
             --memory 4Gi \
             --cpu 2 \
+            --cpu-boost \
+            --concurrency 8 \
             --timeout 120 \
             --min-instances 1 \
             --add-volume name=chroma-storage,type=cloud-storage,bucket=tableforgeprod.firebasestorage.app,readonly=true \
             --add-volume-mount volume=chroma-storage,mount-path=/mnt/chroma_bucket \
-            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,ENABLE_WEB_SEARCH=true,GEMINI_MODEL=gemini-3.8-flash,GEMINI_TEMPERATURE=0.2,SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},GEMINI_API_KEY=${GEMINI_API_KEY},IGNIS_API_KEY=${IGNIS_API_KEY}"
+            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=false,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_MODEL=gemini-3.8-flash,GEMINI_TEMPERATURE=0.2,SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},GEMINI_API_KEY=${GEMINI_API_KEY},IGNIS_API_KEY=${IGNIS_API_KEY}"
 
       - name: Deploy Firebase Hosting Rewrite (Optional)
         continue-on-error: true

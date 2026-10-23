@@ -1,17 +1,19 @@
 import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+import json
 import logging
 import os
 import secrets
 import time
-from typing import AsyncGenerator, Deque, Dict, Optional
+from typing import AsyncGenerator, Deque, Dict, Optional, Tuple
 
 from dotenv import load_dotenv
+import openai
 from fastapi import Depends, FastAPI, HTTPException, Request, Security, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -22,7 +24,7 @@ from models.schemas import (
     HealthResponse,
     IgnisConfig,
 )
-from services.ai_service import get_ai_service
+from services.ai_service import get_ai_service, peek_ai_service
 
 load_dotenv(override=True)
 
@@ -31,6 +33,17 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] [%(name)s]: %(message)s",
 )
 logger = logging.getLogger("ignis.main")
+
+REQUEST_DEADLINE_SECONDS = float(os.getenv("REQUEST_DEADLINE_SECONDS", "45"))
+
+TIMEOUT_MESSAGE = "A forja demorou mais do que o esperado para responder. Tente novamente em instantes."
+FAILURE_MESSAGE = "As chamas da forja vacilaram ao consultar os compêndios. Tente novamente em instantes."
+OVERLOADED_MESSAGE = "A forja está sobrecarregada no momento: o provedor de IA recusou a consulta por limite de uso. Tente novamente em instantes."
+
+SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+}
 
 SCANNER_BLOCKED_PREFIXES = (
     "/.env",
@@ -53,6 +66,8 @@ STATUS_TITLES: Dict[int, str] = {
     422: "ValidationError",
     429: "TooManyRequests",
     500: "InternalError",
+    503: "ServiceUnavailable",
+    504: "GatewayTimeout",
 }
 
 OPENAPI_TAGS = [
@@ -249,10 +264,10 @@ async def scanner_shield_middleware(request: Request, call_next):
     description="Retorna o estado operacional do serviço Ignis e a conectividade com o banco vetorial ChromaDB.",
 )
 async def health_check() -> HealthResponse:
-    service = get_ai_service()
-    chroma_ready = service.vector_store is not None
+    service = peek_ai_service()
+    chroma_ready = service is not None and service.vector_store is not None
     return HealthResponse(
-        status="healthy",
+        status="healthy" if service is not None else "starting",
         service="TableForge_Ignis",
         version="1.0.0",
         chroma_connected=chroma_ready,
@@ -297,6 +312,60 @@ async def update_ignis_config(config: IgnisConfig) -> IgnisConfig:
     return service.update_config(config)
 
 
+def admit_ask_request(payload: AskIgnisRequest, http_request: Request, route: str) -> Tuple[Optional[str], str]:
+    user_identifier = str(payload.user_id) if payload.user_id is not None else None
+    client_ip = extract_client_ip(http_request)
+    client_source = resolve_client_source(payload, http_request)
+
+    rate_limiter.check(client_ip=client_ip, user_id=user_identifier)
+
+    logger.info(
+        "Recebida requisição %s | user_id: %s | source: %s | ip: %s | question: %s",
+        route,
+        user_identifier,
+        client_source,
+        client_ip,
+        payload.question,
+    )
+    return user_identifier, client_source
+
+
+def is_provider_rate_limit(exc: BaseException) -> bool:
+    return isinstance(exc, openai.RateLimitError) or isinstance(exc.__cause__, openai.RateLimitError)
+
+
+def format_sse(event: str, data: object) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+ASK_IGNIS_ERROR_RESPONSES = {
+    status.HTTP_400_BAD_REQUEST: {
+        "model": ErrorResponse,
+        "description": "Pergunta inválida, fora do limite de tamanho ou bloqueada por tentativa de Prompt Injection.",
+    },
+    status.HTTP_401_UNAUTHORIZED: {
+        "model": ErrorResponse,
+        "description": "Chave de API (`IGNIS_API_KEY`) ausente ou inválida.",
+    },
+    status.HTTP_429_TOO_MANY_REQUESTS: {
+        "model": ErrorResponse,
+        "description": "Limite de requisições por minuto excedido (acompanha header `Retry-After`).",
+    },
+    status.HTTP_500_INTERNAL_SERVER_ERROR: {
+        "model": ErrorResponse,
+        "description": "Falha interna ao consultar o banco vetorial ou o provedor de LLM.",
+    },
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "model": ErrorResponse,
+        "description": "O provedor de IA recusou a consulta por limite de uso (quota/rate limit).",
+    },
+    status.HTTP_504_GATEWAY_TIMEOUT: {
+        "model": ErrorResponse,
+        "description": f"A consulta excedeu o prazo máximo de processamento (`REQUEST_DEADLINE_SECONDS`, padrão {REQUEST_DEADLINE_SECONDS:.0f}s).",
+    },
+}
+
+
 @app.post(
     "/ask-ignis",
     response_model=AskIgnisResponse,
@@ -310,59 +379,87 @@ async def update_ignis_config(config: IgnisConfig) -> IgnisConfig:
         "Requer chave de API (`IGNIS_API_KEY`) quando configurada no ambiente."
     ),
     dependencies=[Depends(verify_ignis_api_key)],
-    responses={
-        status.HTTP_400_BAD_REQUEST: {
-            "model": ErrorResponse,
-            "description": "Pergunta inválida, fora do limite de tamanho ou bloqueada por tentativa de Prompt Injection.",
-        },
-        status.HTTP_401_UNAUTHORIZED: {
-            "model": ErrorResponse,
-            "description": "Chave de API (`IGNIS_API_KEY`) ausente ou inválida.",
-        },
-        status.HTTP_429_TOO_MANY_REQUESTS: {
-            "model": ErrorResponse,
-            "description": "Limite de requisições por minuto excedido (acompanha header `Retry-After`).",
-        },
-        status.HTTP_500_INTERNAL_SERVER_ERROR: {
-            "model": ErrorResponse,
-            "description": "Falha interna ao consultar o banco vetorial ou o provedor de LLM.",
-        },
-    },
+    responses=ASK_IGNIS_ERROR_RESPONSES,
 )
 async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnisResponse:
-    user_identifier = str(payload.user_id) if payload.user_id is not None else None
-    client_ip = extract_client_ip(http_request)
-    client_source = resolve_client_source(payload, http_request)
-
-    rate_limiter.check(client_ip=client_ip, user_id=user_identifier)
-
-    logger.info(
-        "Recebida requisição /ask-ignis | user_id: %s | source: %s | ip: %s | question: %s",
-        user_identifier,
-        client_source,
-        client_ip,
-        payload.question,
-    )
+    user_identifier, client_source = admit_ask_request(payload, http_request, "/ask-ignis")
+    service = get_ai_service()
 
     try:
-        service = get_ai_service()
-        response = await asyncio.to_thread(
-            service.query,
-            question=payload.question,
-            user_id=user_identifier,
-            client_source=client_source,
+        return await asyncio.wait_for(
+            service.aquery(
+                question=payload.question,
+                user_id=user_identifier,
+                client_source=client_source,
+            ),
+            timeout=REQUEST_DEADLINE_SECONDS,
         )
-        return response
+    except TimeoutError as exc:
+        logger.warning(
+            "Consulta ao Ignis excedeu o prazo de %.0fs | user_id: %s | question: %s",
+            REQUEST_DEADLINE_SECONDS,
+            user_identifier,
+            payload.question,
+        )
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=TIMEOUT_MESSAGE) from exc
     except Exception as exc:
-        logger.error(
-            "Falha ao processar requisição no Ignis: %s",
-            exc,
-            exc_info=True,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="As chamas da forja vacilaram ao consultar os compêndios. Tente novamente em instantes.",
-        ) from exc
+        if is_provider_rate_limit(exc):
+            logger.warning("Provedor de IA recusou a consulta por limite de uso: %s", exc)
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=OVERLOADED_MESSAGE) from exc
+        logger.error("Falha ao processar requisição no Ignis: %s", exc, exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=FAILURE_MESSAGE) from exc
+
+
+@app.post(
+    "/ask-ignis/stream",
+    status_code=status.HTTP_200_OK,
+    tags=["Ignis"],
+    summary="Consulta ao Mestre da Forja (Ignis) com streaming (SSE)",
+    description=(
+        "Mesma consulta de `/ask-ignis`, mas a resposta chega como Server-Sent Events (`text/event-stream`). "
+        "Eventos emitidos, na ordem: `sources` (lista de `source_documents`), depois uma sequência de "
+        "`expression` (troca da expressão visual) e `delta` (trecho de texto com a expressão vigente), e por fim "
+        "`done` com o payload completo de `AskIgnisResponse`. Em falha, um evento `error` carrega o `ErrorResponse`."
+    ),
+    dependencies=[Depends(verify_ignis_api_key)],
+    responses={
+        status.HTTP_200_OK: {
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            "description": "Fluxo SSE com os eventos `sources`, `expression`, `delta`, `done` e `error`.",
+        },
+        **{code: spec for code, spec in ASK_IGNIS_ERROR_RESPONSES.items() if code != status.HTTP_504_GATEWAY_TIMEOUT},
+    },
+)
+async def ask_ignis_stream(payload: AskIgnisRequest, http_request: Request) -> StreamingResponse:
+    user_identifier, client_source = admit_ask_request(payload, http_request, "/ask-ignis/stream")
+    service = get_ai_service()
+
+    async def event_source() -> AsyncGenerator[str, None]:
+        try:
+            async with asyncio.timeout(REQUEST_DEADLINE_SECONDS):
+                async for event_name, data in service.astream(
+                    question=payload.question,
+                    user_id=user_identifier,
+                    client_source=client_source,
+                ):
+                    yield format_sse(event_name, data)
+        except TimeoutError:
+            logger.warning(
+                "Streaming do Ignis excedeu o prazo de %.0fs | user_id: %s | question: %s",
+                REQUEST_DEADLINE_SECONDS,
+                user_identifier,
+                payload.question,
+            )
+            yield format_sse("error", build_error_payload(status.HTTP_504_GATEWAY_TIMEOUT, TIMEOUT_MESSAGE))
+        except Exception as exc:
+            if is_provider_rate_limit(exc):
+                logger.warning("Provedor de IA recusou o streaming por limite de uso: %s", exc)
+                yield format_sse("error", build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, OVERLOADED_MESSAGE))
+                return
+            logger.error("Falha no streaming do Ignis: %s", exc, exc_info=True)
+            yield format_sse("error", build_error_payload(status.HTTP_500_INTERNAL_SERVER_ERROR, FAILURE_MESSAGE))
+
+    return StreamingResponse(event_source(), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 @app.exception_handler(RateLimitExceededError)

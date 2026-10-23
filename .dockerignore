@@ -10,7 +10,6 @@ venv/
 .git
 .gitignore
 .dockerignore
-chroma_db/
 docs/*.pdf
 firebase-service-account.json
 *firebase-adminsdk*.json
