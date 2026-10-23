@@ -75,7 +75,7 @@ STATUS_TITLES: Dict[int, str] = {
 OPENAPI_TAGS = [
     {
         "name": "Ignis",
-        "description": "Oráculo RAG do Mestre da Forja para consulta de regras de TTRPG (D&D 5e 2014/2024, Pathfinder 2e, Lancer RPG e compêndios oficiais).",
+        "description": "Serviço RAG do Mestre da Forja (Ignis) para consulta de regras de TTRPG (D&D 5e 2014/2024, Pathfinder 2e, Lancer RPG e compêndios oficiais).",
     },
     {
         "name": "Health",
@@ -398,7 +398,7 @@ ASK_IGNIS_ERROR_RESPONSES = {
     tags=["Ignis"],
     summary="Consulta ao Mestre da Forja (Ignis)",
     description=(
-        "Envia uma dúvida de regras mecânicas ou criação de campanha para o oráculo de IA RAG (Ignis). "
+        "Envia uma dúvida de regras mecânicas ou criação de campanha para o Mestre da Forja (Ignis). "
         "Retorna a resposta limpa (`answer`), a expressão visual principal (`expression`), os trechos "
         "com mudança dinâmica de expressão por parágrafo (`segments`) e as fontes consultadas (`source_documents`). "
         "Requer chave de API (`IGNIS_API_KEY`) quando configurada no ambiente."
