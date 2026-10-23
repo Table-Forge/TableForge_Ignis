@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ from models.schemas import (
     SpeechSegment,
     normalize_ignis_expression,
 )
+from services.config_store import ConfigStore
 from services.embeddings import build_embeddings
 from services.external_search import fetch_external_docs
 
@@ -402,7 +404,11 @@ class IgnisAIService:
         self.llm_timeout_seconds = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
         self.llm_max_retries = int(os.getenv("LLM_MAX_RETRIES", "1"))
 
-        self.config_path = self.base_dir / "ignis_config.json"
+        self.config_store = ConfigStore(
+            local_path=self.base_dir / "ignis_config.json",
+            gcs_uri=os.getenv("IGNIS_CONFIG_GCS_URI"),
+            refresh_seconds=float(os.getenv("CONFIG_REFRESH_SECONDS", "30")),
+        )
         self.temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
         self.model = os.getenv("GROQ_MODEL") or os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL") or "gemini-2.5-flash"
         self.expression_images: dict = {}
@@ -422,36 +428,59 @@ class IgnisAIService:
         self.output_parser = StrOutputParser()
 
     def _load_config(self) -> None:
-        if self.config_path.exists():
-            try:
-                with open(self.config_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if "temperature" in data:
-                        self.temperature = float(data["temperature"])
-                    if "model" in data and data["model"]:
-                        self.model = str(data["model"])
-                    if "enable_web_search" in data:
-                        self.enable_web_search = bool(data["enable_web_search"])
-                    if "expression_images" in data and isinstance(data["expression_images"], dict):
-                        self.expression_images = data["expression_images"]
-                    if "personality_prompt" in data and data["personality_prompt"]:
-                        self.custom_prompt_template = data["personality_prompt"]
-            except Exception as e:
-                logger.error("Falha ao carregar ignis_config.json: %s", e)
+        try:
+            data = self.config_store.load()
+        except Exception as error:
+            logger.error("Falha ao carregar a configuração do Ignis (%s): %s", self.config_store.location, error)
+            return
+        if data:
+            self._apply_config(data)
+            logger.info("Configuração do Ignis carregada de %s", self.config_store.location)
+
+    def _apply_config(self, data: dict) -> None:
+        if "temperature" in data:
+            self.temperature = float(data["temperature"])
+        if "model" in data and data["model"]:
+            self.model = str(data["model"])
+        if "enable_web_search" in data:
+            self.enable_web_search = bool(data["enable_web_search"])
+        if "expression_images" in data and isinstance(data["expression_images"], dict):
+            self.expression_images = data["expression_images"]
+        if "personality_prompt" in data and data["personality_prompt"]:
+            self.custom_prompt_template = data["personality_prompt"]
 
     def _save_config(self) -> None:
+        payload = {
+            "personality_prompt": self.custom_prompt_template,
+            "temperature": self.temperature,
+            "model": self.model,
+            "enable_web_search": self.enable_web_search,
+            "expression_images": self.expression_images,
+        }
         try:
-            payload = {
-                "personality_prompt": self.custom_prompt_template,
-                "temperature": self.temperature,
-                "model": self.model,
-                "enable_web_search": self.enable_web_search,
-                "expression_images": self.expression_images,
-            }
-            with open(self.config_path, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.error("Falha ao salvar ignis_config.json: %s", e)
+            self.config_store.save(payload)
+        except Exception as error:
+            logger.error("Falha ao salvar a configuração do Ignis (%s): %s", self.config_store.location, error)
+            raise RuntimeError("Não foi possível persistir a configuração do Ignis.") from error
+
+    def _rebuild_runtime(self) -> None:
+        self.prompt = PromptTemplate(
+            template=self.custom_prompt_template,
+            input_variables=["context", "question"],
+        )
+        self.llm = self._init_llm()
+
+    async def arefresh_config(self) -> None:
+        try:
+            data = await asyncio.to_thread(self.config_store.fetch_if_changed)
+        except Exception as error:
+            logger.warning("Falha ao verificar atualização remota da configuração: %s", error)
+            return
+        if not data:
+            return
+        self._apply_config(data)
+        self._rebuild_runtime()
+        logger.info("Configuração do Ignis recarregada de %s", self.config_store.location)
 
     def get_config(self) -> IgnisConfig:
         return IgnisConfig(
@@ -468,11 +497,7 @@ class IgnisAIService:
         self.model = new_config.model
         self.enable_web_search = new_config.enable_web_search
         self.expression_images = new_config.expression_images
-        self.prompt = PromptTemplate(
-            template=self.custom_prompt_template,
-            input_variables=["context", "question"],
-        )
-        self.llm = self._init_llm()
+        self._rebuild_runtime()
         self._save_config()
         return self.get_config()
 
@@ -710,6 +735,7 @@ class IgnisAIService:
         user_id: Optional[str],
         client_source: str,
     ) -> Tuple[Optional[str], List[SourceDocument]]:
+        await self.arefresh_config()
         is_panel = str(client_source).strip().lower() == "panel"
         logger.info(
             "Consulta recebida para o Ignis. Usuário: %s | Origem: %s | Pergunta: %s",

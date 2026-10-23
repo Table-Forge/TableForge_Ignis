@@ -107,17 +107,18 @@ class SlidingWindowRateLimiter:
         bucket.append(now)
         return None
 
-    def check(self, client_ip: str, user_id: Optional[str]) -> None:
+    def check(self, client_ip: Optional[str], user_id: Optional[str]) -> None:
         now = time.monotonic()
         ip_limit = int(os.getenv("RATE_LIMIT_PER_IP_MINUTE", "30"))
         user_limit = int(os.getenv("RATE_LIMIT_PER_USER_MINUTE", "15"))
 
-        ip_retry = self._prune_and_check(self._ip_hits[client_ip], ip_limit, now)
-        if ip_retry is not None:
-            raise RateLimitExceededError(
-                retry_after_seconds=ip_retry,
-                message="Requisições demais a partir deste endereço em pouco tempo. Aguarde antes de consultar a forja novamente.",
-            )
+        if client_ip:
+            ip_retry = self._prune_and_check(self._ip_hits[client_ip], ip_limit, now)
+            if ip_retry is not None:
+                raise RateLimitExceededError(
+                    retry_after_seconds=ip_retry,
+                    message="Requisições demais a partir deste endereço em pouco tempo. Aguarde antes de consultar a forja novamente.",
+                )
 
         if user_id:
             user_retry = self._prune_and_check(self._user_hits[user_id], user_limit, now)
@@ -151,7 +152,12 @@ def build_error_payload(code: int, message: str, title: Optional[str] = None) ->
     }
 
 
-def extract_client_ip(request: Request) -> str:
+def extract_client_ip(request: Request) -> Optional[str]:
+    end_user_ip = request.headers.get("x-client-ip", "").strip()
+    if end_user_ip:
+        return end_user_ip
+    if os.getenv("IGNIS_API_KEY", "").strip():
+        return None
     forwarded_for = request.headers.get("x-forwarded-for")
     if forwarded_for:
         return forwarded_for.split(",")[0].strip()
@@ -296,6 +302,7 @@ def resolve_client_source(payload: AskIgnisRequest, request: Request) -> str:
 )
 async def get_ignis_config() -> IgnisConfig:
     service = get_ai_service()
+    await service.arefresh_config()
     return service.get_config()
 
 
@@ -309,7 +316,7 @@ async def get_ignis_config() -> IgnisConfig:
 )
 async def update_ignis_config(config: IgnisConfig) -> IgnisConfig:
     service = get_ai_service()
-    return service.update_config(config)
+    return await asyncio.to_thread(service.update_config, config)
 
 
 def admit_ask_request(payload: AskIgnisRequest, http_request: Request, route: str) -> Tuple[Optional[str], str]:
@@ -324,7 +331,7 @@ def admit_ask_request(payload: AskIgnisRequest, http_request: Request, route: st
         route,
         user_identifier,
         client_source,
-        client_ip,
+        client_ip or "trusted-gateway",
         payload.question,
     )
     return user_identifier, client_source
