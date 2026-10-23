@@ -15,10 +15,13 @@ from services.ai_service import (
     GROQ_BASE_URL,
     IGNIS_PROMPT_TEMPLATE,
     IgnisAIService,
+    LlmCandidate,
+    LlmChainEntry,
     build_retrieval_query,
     format_history,
     iter_expression_deltas,
     normalize_personality_prompt,
+    parse_llm_chain,
 )
 from services.system_catalog import SystemCatalog
 
@@ -105,7 +108,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class FallbackLlmTests(unittest.TestCase):
+class LlmChainTests(unittest.TestCase):
     @staticmethod
     def rate_limit_error():
         return openai.RateLimitError(
@@ -120,33 +123,58 @@ class FallbackLlmTests(unittest.TestCase):
 
         return RunnableLambda(fail)
 
-    def service_with(self, llm, fallback_llm) -> IgnisAIService:
+    @staticmethod
+    def answering_llm(text):
+        return RunnableLambda(lambda _: text)
+
+    @staticmethod
+    def service_with(*llms) -> IgnisAIService:
         service = bare_service()
         service.prompt = ChatPromptTemplate.from_template("{question}")
         service.output_parser = StrOutputParser()
-        service.llm = llm
-        service.fallback_llm = fallback_llm
+        service.llm_chain = [LlmCandidate(LlmChainEntry("test", f"model-{index}"), llm) for index, llm in enumerate(llms)]
+        service.llm = service.llm_chain[0].llm
         return service
 
-    def test_generation_switches_to_fallback_on_rate_limit(self):
-        service = self.service_with(self.failing_llm(), RunnableLambda(lambda _: "[confident] Resposta da contingência"))
+    def test_parse_accepts_comma_semicolon_and_space_separators(self):
+        entries = parse_llm_chain("gemini:gemini-3.8-flash; Groq:llama-3.3-70b-versatile ,openai:gpt-5")
+        self.assertEqual([entry.label for entry in entries], ["gemini:gemini-3.8-flash", "groq:llama-3.3-70b-versatile", "openai:gpt-5"])
+        self.assertEqual(parse_llm_chain(""), [])
+        self.assertEqual(parse_llm_chain(None), [])
+
+    def test_parse_rejects_unknown_provider_or_missing_model(self):
+        with self.assertRaises(ValueError):
+            parse_llm_chain("gemini-3.8-flash")
+        with self.assertRaises(ValueError):
+            parse_llm_chain("mistral:small")
+        with self.assertRaises(ValueError):
+            parse_llm_chain("groq:")
+
+    def test_generation_walks_the_chain_until_a_model_answers(self):
+        service = self.service_with(self.failing_llm(), self.failing_llm(), self.answering_llm("[confident] Terceiro modelo"))
         answer = asyncio.run(service._agenerate("ctx", "Como funciona?", None))
-        self.assertEqual(answer, "[confident] Resposta da contingência")
+        self.assertEqual(answer, "[confident] Terceiro modelo")
 
     def test_generation_without_fallback_keeps_rate_limit_as_cause(self):
-        service = self.service_with(self.failing_llm(), None)
+        service = self.service_with(self.failing_llm())
         with self.assertRaises(RuntimeError) as raised:
             asyncio.run(service._agenerate("ctx", "Como funciona?", None))
         self.assertIsInstance(raised.exception.__cause__, openai.RateLimitError)
 
-    def test_generation_reports_quota_when_fallback_also_fails(self):
+    def test_generation_reports_quota_when_every_fallback_fails(self):
         service = self.service_with(self.failing_llm(), RunnableLambda(lambda _: 1 / 0))
         with self.assertRaises(RuntimeError) as raised:
             asyncio.run(service._agenerate("ctx", "Como funciona?", None))
         self.assertIsInstance(raised.exception.__cause__, openai.RateLimitError)
 
+    def test_primary_non_quota_error_does_not_trigger_fallback(self):
+        service = self.service_with(RunnableLambda(lambda _: 1 / 0), self.answering_llm("nunca"))
+        with self.assertRaises(RuntimeError) as raised:
+            asyncio.run(service._agenerate("ctx", "Como funciona?", None))
+        self.assertIsInstance(raised.exception.__cause__, ZeroDivisionError)
+
     def test_stream_switches_to_fallback_before_first_chunk(self):
-        service = self.service_with(self.failing_llm(), RunnableLambda(lambda _: "[wink] Pela contingência"))
+        service = self.service_with(self.failing_llm(), self.answering_llm("[wink] Pela contingência"))
         service.expression_images = {}
 
         async def fake_context(*args, **kwargs):
@@ -161,18 +189,33 @@ class FallbackLlmTests(unittest.TestCase):
         self.assertEqual(events[-1][0], "done")
         self.assertEqual(events[-1][1]["answer"], "Pela contingência")
 
-    def test_fallback_model_comes_from_env_and_reuses_primary_key(self):
+    def test_chain_is_built_per_provider_and_skips_entries_without_key(self):
         service = bare_service()
         service.temperature = 0.2
         service.llm_timeout_seconds = 30
         service.llm_max_retries = 1
         service.llm_max_tokens = 900
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "gemini-key", "LLM_FALLBACK_MODEL": "", "LLM_FALLBACK_API_KEY": "", "LLM_FALLBACK_BASE_URL": ""}):
-            self.assertIsNone(service._init_fallback_llm())
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "gemini-key", "LLM_FALLBACK_MODEL": "gemini-3.5-flash-lite", "LLM_FALLBACK_API_KEY": "", "LLM_FALLBACK_BASE_URL": ""}):
-            fallback = service._init_fallback_llm()
-            self.assertEqual(fallback.model_name, "gemini-3.5-flash-lite")
-            self.assertEqual(fallback.openai_api_base, GEMINI_BASE_URL)
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "gemini-key", "LLM_FALLBACK_MODEL": "llama-3.3-70b-versatile", "LLM_FALLBACK_API_KEY": "gsk_groq", "LLM_FALLBACK_BASE_URL": ""}):
-            fallback = service._init_fallback_llm()
-            self.assertEqual(fallback.openai_api_base, GROQ_BASE_URL)
+        env = {
+            "GEMINI_API_KEY": "gemini-key",
+            "GROQ_API_KEY": "gsk_groq",
+            "OPENAI_API_KEY": "",
+            "GEMINI_BASE_URL": "",
+            "GROQ_BASE_URL": "",
+            "OPENAI_BASE_URL": "",
+        }
+        with patch.dict(os.environ, env):
+            service.llm_chain_spec = parse_llm_chain("gemini:gemini-3.8-flash,groq:llama-3.3-70b-versatile,openai:gpt-5")
+            service.model = "gemini-3.8-flash"
+            chain = service._init_llm_chain()
+            self.assertEqual([candidate.label for candidate in chain], ["gemini:gemini-3.8-flash", "groq:llama-3.3-70b-versatile"])
+            self.assertEqual(chain[0].llm.openai_api_base, GEMINI_BASE_URL)
+            self.assertEqual(chain[1].llm.openai_api_base, GROQ_BASE_URL)
+
+            service.model = "gemini-2.5-flash"
+            self.assertEqual(service._init_llm_chain()[0].label, "gemini:gemini-2.5-flash")
+
+            service.llm_chain_spec = []
+            service.model = "gemini-3.8-flash"
+            with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
+                legacy = service._init_llm_chain()
+            self.assertEqual([candidate.label for candidate in legacy], ["gemini:gemini-3.8-flash"])

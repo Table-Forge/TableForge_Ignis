@@ -32,7 +32,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IGNIS_API_KEY: ${{ secrets.IGNIS_API_KEY }}
-          LLM_FALLBACK_API_KEY: ${{ secrets.LLM_FALLBACK_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SWAGGER_ROUTE_PREFIX: ${{ vars.SWAGGER_ROUTE_PREFIX || 'swagger' }}
         run: |
           gcloud run deploy tableforge-ignis \
@@ -50,7 +50,7 @@ jobs:
             --min-instances 1 \
             --add-volume name=chroma-storage,type=cloud-storage,bucket=tableforgeprod.firebasestorage.app,readonly=true \
             --add-volume-mount volume=chroma-storage,mount-path=/mnt/chroma_bucket \
-            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=false,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_MODEL=gemini-3.8-flash,GEMINI_TEMPERATURE=0.2,LLM_FALLBACK_MODEL=gemini-3.5-flash-lite,LLM_FALLBACK_API_KEY=${LLM_FALLBACK_API_KEY},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},GEMINI_API_KEY=${GEMINI_API_KEY},IGNIS_API_KEY=${IGNIS_API_KEY}"
+            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=false,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,LLM_CHAIN=gemini:gemini-3.8-flash;groq:llama-3.3-70b-versatile;gemini:gemini-3.5-flash-lite;groq:llama-3.1-8b-instant,GEMINI_TEMPERATURE=0.2,GROQ_API_KEY=${GROQ_API_KEY},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},GEMINI_API_KEY=${GEMINI_API_KEY},IGNIS_API_KEY=${IGNIS_API_KEY}"
 
       - name: Deploy Firebase Hosting Rewrite (Optional)
         continue-on-error: true

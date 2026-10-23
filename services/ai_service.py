@@ -7,6 +7,7 @@ import re
 import time
 from typing import Any, AsyncIterator, List, Optional, Tuple
 import unicodedata
+from dataclasses import dataclass
 
 import openai
 
@@ -345,6 +346,41 @@ RESPOSTA DE IGNIS:"""
 LEGACY_CONTEXT_MARKER = "CONTEXTO DOS COMPÊNDIOS DA FORJA:"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+
+@dataclass(frozen=True)
+class LlmProvider:
+    key_env: str
+    base_url_env: str
+    default_base_url: str
+
+
+LLM_PROVIDERS = {
+    "gemini": LlmProvider("GEMINI_API_KEY", "GEMINI_BASE_URL", GEMINI_BASE_URL),
+    "groq": LlmProvider("GROQ_API_KEY", "GROQ_BASE_URL", GROQ_BASE_URL),
+    "openai": LlmProvider("OPENAI_API_KEY", "OPENAI_BASE_URL", OPENAI_BASE_URL),
+}
+
+
+@dataclass(frozen=True)
+class LlmChainEntry:
+    provider: str
+    model: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.provider}:{self.model}"
+
+
+@dataclass(frozen=True)
+class LlmCandidate:
+    entry: LlmChainEntry
+    llm: Any
+
+    @property
+    def label(self) -> str:
+        return self.entry.label
 
 NO_HISTORY_TEXT = "(sem conversa anterior)"
 
@@ -446,6 +482,26 @@ def default_base_url_for(api_key: str) -> str:
     return GROQ_BASE_URL if api_key.startswith("gsk_") else GEMINI_BASE_URL
 
 
+def legacy_provider_name(api_key: str) -> str:
+    return "groq" if api_key.startswith("gsk_") else "gemini"
+
+
+def parse_llm_chain(raw: Optional[str]) -> List[LlmChainEntry]:
+    entries: List[LlmChainEntry] = []
+    for item in re.split(r"[,;\s]+", (raw or "").strip()):
+        if not item:
+            continue
+        provider, separator, model = item.partition(":")
+        provider = provider.strip().lower()
+        model = model.strip()
+        if not separator or provider not in LLM_PROVIDERS or not model:
+            raise ValueError(
+                f"Entrada inválida em LLM_CHAIN: '{item}'. Use provedor:modelo com provedor em {sorted(LLM_PROVIDERS)}."
+            )
+        entries.append(LlmChainEntry(provider, model))
+    return entries
+
+
 def elapsed_ms(started_at: float) -> int:
     return int((time.perf_counter() - started_at) * 1000)
 
@@ -471,7 +527,12 @@ class IgnisAIService:
             refresh_seconds=float(os.getenv("CONFIG_REFRESH_SECONDS", "30")),
         )
         self.temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
-        self.model = os.getenv("GROQ_MODEL") or os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL") or "gemini-2.5-flash"
+        self.llm_chain_spec = parse_llm_chain(os.getenv("LLM_CHAIN"))
+        self.model = (
+            self.llm_chain_spec[0].model
+            if self.llm_chain_spec
+            else os.getenv("GROQ_MODEL") or os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL") or "gemini-2.5-flash"
+        )
         self.expression_images: dict = {}
         self.custom_prompt_template: str = IGNIS_PROMPT_TEMPLATE
         self._load_config()
@@ -482,8 +543,8 @@ class IgnisAIService:
         self._init_vector_store()
         self.system_catalog = self._load_system_catalog()
 
-        self.llm = self._init_llm()
-        self.fallback_llm = self._init_fallback_llm()
+        self.llm_chain = self._init_llm_chain()
+        self.llm = self.llm_chain[0].llm
         self.prompt = self._build_prompt()
         self.output_parser = StrOutputParser()
 
@@ -525,8 +586,8 @@ class IgnisAIService:
 
     def _rebuild_runtime(self) -> None:
         self.prompt = self._build_prompt()
-        self.llm = self._init_llm()
-        self.fallback_llm = self._init_fallback_llm()
+        self.llm_chain = self._init_llm_chain()
+        self.llm = self.llm_chain[0].llm
 
     async def arefresh_config(self) -> None:
         try:
@@ -607,16 +668,24 @@ class IgnisAIService:
             max_tokens=self.llm_max_tokens,
         )
 
-    def _init_fallback_llm(self) -> Optional[ChatOpenAI]:
-        model_name = os.getenv("LLM_FALLBACK_MODEL", "").strip()
-        if not model_name:
-            return None
-        api_key = (os.getenv("LLM_FALLBACK_API_KEY") or primary_api_key()).strip()
-        if not api_key:
-            return None
-        base_url = os.getenv("LLM_FALLBACK_BASE_URL") or default_base_url_for(api_key)
-        logger.info("Modelo de contingência do Ignis: %s (%s)", model_name, base_url)
-        return self._build_chat_model(model_name, api_key, base_url)
+    def _init_llm_chain(self) -> List[LlmCandidate]:
+        candidates: List[LlmCandidate] = []
+        for index, entry in enumerate(self.llm_chain_spec):
+            provider = LLM_PROVIDERS[entry.provider]
+            api_key = os.getenv(provider.key_env, "").strip()
+            if not api_key:
+                logger.warning("LLM_CHAIN: %s ignorado porque %s não está definida.", entry.label, provider.key_env)
+                continue
+            model_name = self.model if index == 0 else entry.model
+            base_url = os.getenv(provider.base_url_env) or provider.default_base_url
+            candidates.append(
+                LlmCandidate(LlmChainEntry(entry.provider, model_name), self._build_chat_model(model_name, api_key, base_url))
+            )
+        if not candidates:
+            llm = self._init_llm()
+            candidates.append(LlmCandidate(LlmChainEntry(legacy_provider_name(primary_api_key()), llm.model_name), llm))
+        logger.info("Cadeia de modelos do Ignis: %s", " -> ".join(candidate.label for candidate in candidates))
+        return candidates
 
     def _init_llm(self) -> ChatOpenAI:
         api_key = primary_api_key()
@@ -846,13 +915,15 @@ class IgnisAIService:
     def _rag_chain(self, llm: Optional[ChatOpenAI] = None):
         return self.prompt | (llm or self.llm) | self.output_parser
 
-    def _log_fallback_switch(self, primary_error: BaseException) -> None:
-        logger.warning(
-            "Modelo principal (%s) recusou por limite de uso; usando a contingência %s: %s",
-            getattr(self.llm, "model_name", "?"),
-            getattr(self.fallback_llm, "model_name", "?"),
-            primary_error,
-        )
+    def _next_candidate(self, index: int) -> Optional[LlmCandidate]:
+        return self.llm_chain[index + 1] if index + 1 < len(self.llm_chain) else None
+
+    def _log_rate_limited(self, candidate: LlmCandidate, error: BaseException, index: int) -> None:
+        next_candidate = self._next_candidate(index)
+        if next_candidate is None:
+            logger.warning("%s recusou por limite de uso e não há mais modelos na cadeia: %s", candidate.label, error)
+        else:
+            logger.warning("%s recusou por limite de uso; tentando %s: %s", candidate.label, next_candidate.label, error)
 
     @staticmethod
     def _generation_error(error: BaseException) -> RuntimeError:
@@ -865,19 +936,18 @@ class IgnisAIService:
 
     async def _agenerate(self, context_text: str, question: str, history: Optional[List[ChatTurn]]) -> str:
         chain_input = self._chain_input(context_text, question, history)
-        try:
-            return await self._rag_chain().ainvoke(chain_input)
-        except openai.RateLimitError as primary_error:
-            if self.fallback_llm is None:
-                raise self._generation_error(primary_error) from primary_error
-            self._log_fallback_switch(primary_error)
+        quota_error: Optional[openai.RateLimitError] = None
+        for index, candidate in enumerate(self.llm_chain):
             try:
-                return await self._rag_chain(self.fallback_llm).ainvoke(chain_input)
-            except Exception as fallback_error:
-                logger.error("Modelo de contingência também falhou: %s", fallback_error, exc_info=True)
-                raise self._generation_error(primary_error) from primary_error
-        except Exception as llm_error:
-            raise self._generation_error(llm_error) from llm_error
+                return await self._rag_chain(candidate.llm).ainvoke(chain_input)
+            except openai.RateLimitError as error:
+                quota_error = quota_error or error
+                self._log_rate_limited(candidate, error, index)
+            except Exception as error:
+                if quota_error is None:
+                    raise self._generation_error(error) from error
+                logger.error("Contingência %s falhou: %s", candidate.label, error, exc_info=True)
+        raise self._generation_error(quota_error) from quota_error
 
     def _build_response(self, raw_answer: str, source_docs: List[SourceDocument]) -> AskIgnisResponse:
         clean_answer, primary_expression, segments = self._parse_expression_segments(raw_answer)
@@ -952,22 +1022,23 @@ class IgnisAIService:
         generation_started_at = time.perf_counter()
 
         async def capture_chunks() -> AsyncIterator[str]:
-            try:
-                async for chunk in self._rag_chain().astream(chain_input):
-                    raw_chunks.append(chunk)
-                    yield chunk
-                return
-            except openai.RateLimitError as primary_error:
-                if self.fallback_llm is None or raw_chunks:
-                    raise
-                self._log_fallback_switch(primary_error)
-            try:
-                async for chunk in self._rag_chain(self.fallback_llm).astream(chain_input):
-                    raw_chunks.append(chunk)
-                    yield chunk
-            except Exception as fallback_error:
-                logger.error("Modelo de contingência também falhou no streaming: %s", fallback_error, exc_info=True)
-                raise primary_error from fallback_error
+            quota_error: Optional[openai.RateLimitError] = None
+            for index, candidate in enumerate(self.llm_chain):
+                try:
+                    async for chunk in self._rag_chain(candidate.llm).astream(chain_input):
+                        raw_chunks.append(chunk)
+                        yield chunk
+                    return
+                except openai.RateLimitError as error:
+                    if raw_chunks:
+                        raise
+                    quota_error = quota_error or error
+                    self._log_rate_limited(candidate, error, index)
+                except Exception as error:
+                    if raw_chunks or quota_error is None:
+                        raise
+                    logger.error("Contingência %s falhou no streaming: %s", candidate.label, error, exc_info=True)
+            raise quota_error
 
         async for event in iter_expression_deltas(capture_chunks()):
             yield event
