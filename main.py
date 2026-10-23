@@ -38,7 +38,7 @@ REQUEST_DEADLINE_SECONDS = float(os.getenv("REQUEST_DEADLINE_SECONDS", "45"))
 
 TIMEOUT_MESSAGE = "A forja demorou mais do que o esperado para responder. Tente novamente em instantes."
 FAILURE_MESSAGE = "As chamas da forja vacilaram ao consultar os compêndios. Tente novamente em instantes."
-OVERLOADED_MESSAGE = "A forja está sobrecarregada no momento: o provedor de IA recusou a consulta por limite de uso. Tente novamente em instantes."
+QUOTA_EXHAUSTED_MESSAGE = "O limite de consultas do Ignis acabou por agora: a cota do provedor de IA foi esgotada. Tente novamente mais tarde, quando a cota for renovada."
 
 SSE_HEADERS = {
     "Cache-Control": "no-cache",
@@ -413,7 +413,7 @@ async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnis
     except Exception as exc:
         if is_provider_rate_limit(exc):
             logger.warning("Provedor de IA recusou a consulta por limite de uso: %s", exc)
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=OVERLOADED_MESSAGE) from exc
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=QUOTA_EXHAUSTED_MESSAGE) from exc
         logger.error("Falha ao processar requisição no Ignis: %s", exc, exc_info=True)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=FAILURE_MESSAGE) from exc
 
@@ -463,7 +463,7 @@ async def ask_ignis_stream(payload: AskIgnisRequest, http_request: Request) -> S
         except Exception as exc:
             if is_provider_rate_limit(exc):
                 logger.warning("Provedor de IA recusou o streaming por limite de uso: %s", exc)
-                yield format_sse("error", build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, OVERLOADED_MESSAGE))
+                yield format_sse("error", build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, QUOTA_EXHAUSTED_MESSAGE))
                 return
             logger.error("Falha no streaming do Ignis: %s", exc, exc_info=True)
             yield format_sse("error", build_error_payload(status.HTTP_500_INTERNAL_SERVER_ERROR, FAILURE_MESSAGE))

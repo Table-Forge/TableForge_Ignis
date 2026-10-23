@@ -8,6 +8,8 @@ import time
 from typing import Any, AsyncIterator, List, Optional, Tuple
 import unicodedata
 
+import openai
+
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.messages import SystemMessage
@@ -341,6 +343,8 @@ DÚVIDA DO VIAJANTE:
 RESPOSTA DE IGNIS:"""
 
 LEGACY_CONTEXT_MARKER = "CONTEXTO DOS COMPÊNDIOS DA FORJA:"
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
 NO_HISTORY_TEXT = "(sem conversa anterior)"
 
@@ -434,6 +438,14 @@ def build_retrieval_query(question: str, history: Optional[List[ChatTurn]]) -> s
     return f"{last_user_turn} {question}".strip()
 
 
+def primary_api_key() -> str:
+    return (os.getenv("GROQ_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY", "")).strip()
+
+
+def default_base_url_for(api_key: str) -> str:
+    return GROQ_BASE_URL if api_key.startswith("gsk_") else GEMINI_BASE_URL
+
+
 def elapsed_ms(started_at: float) -> int:
     return int((time.perf_counter() - started_at) * 1000)
 
@@ -471,6 +483,7 @@ class IgnisAIService:
         self.system_catalog = self._load_system_catalog()
 
         self.llm = self._init_llm()
+        self.fallback_llm = self._init_fallback_llm()
         self.prompt = self._build_prompt()
         self.output_parser = StrOutputParser()
 
@@ -513,6 +526,7 @@ class IgnisAIService:
     def _rebuild_runtime(self) -> None:
         self.prompt = self._build_prompt()
         self.llm = self._init_llm()
+        self.fallback_llm = self._init_fallback_llm()
 
     async def arefresh_config(self) -> None:
         try:
@@ -576,20 +590,40 @@ class IgnisAIService:
             logger.error("Falha ao inicializar conexão com ChromaDB: %s", error, exc_info=True)
             self.vector_store = None
 
+    def _resolved_temperature(self) -> float:
+        temperature = getattr(self, "temperature", None)
+        if temperature is None:
+            temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
+        return temperature
+
+    def _build_chat_model(self, model_name: str, api_key: str, base_url: str) -> ChatOpenAI:
+        return ChatOpenAI(
+            model=model_name,
+            temperature=self._resolved_temperature(),
+            api_key=api_key or "dummy-key-for-init",
+            base_url=base_url,
+            timeout=self.llm_timeout_seconds,
+            max_retries=self.llm_max_retries,
+            max_tokens=self.llm_max_tokens,
+        )
+
+    def _init_fallback_llm(self) -> Optional[ChatOpenAI]:
+        model_name = os.getenv("LLM_FALLBACK_MODEL", "").strip()
+        if not model_name:
+            return None
+        api_key = (os.getenv("LLM_FALLBACK_API_KEY") or primary_api_key()).strip()
+        if not api_key:
+            return None
+        base_url = os.getenv("LLM_FALLBACK_BASE_URL") or default_base_url_for(api_key)
+        logger.info("Modelo de contingência do Ignis: %s (%s)", model_name, base_url)
+        return self._build_chat_model(model_name, api_key, base_url)
+
     def _init_llm(self) -> ChatOpenAI:
-        api_key = (
-            os.getenv("GROQ_API_KEY")
-            or os.getenv("GEMINI_API_KEY")
-            or os.getenv("OPENAI_API_KEY", "")
-        ).strip()
+        api_key = primary_api_key()
 
         is_groq_key = api_key.startswith("gsk_")
         default_model = "llama-3.3-70b-versatile" if is_groq_key else "gemini-3.8-flash"
-        default_base_url = (
-            "https://api.groq.com/openai/v1"
-            if is_groq_key
-            else "https://generativelanguage.googleapis.com/v1beta/openai/"
-        )
+        default_base_url = default_base_url_for(api_key)
 
         active_model = getattr(self, "model", None)
         env_model = os.getenv("GROQ_MODEL") or os.getenv("GEMINI_MODEL") or os.getenv("OPENAI_MODEL")
@@ -598,9 +632,6 @@ class IgnisAIService:
         else:
             model_name = active_model or env_model or default_model
 
-        temperature = getattr(self, "temperature", None)
-        if temperature is None:
-            temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
         base_url = os.getenv("GEMINI_BASE_URL") or os.getenv("OPENAI_BASE_URL") or default_base_url
 
         if not api_key:
@@ -608,15 +639,7 @@ class IgnisAIService:
                 "Chave de API não definida no ambiente. Configure GEMINI_API_KEY ou GROQ_API_KEY no arquivo .env."
             )
 
-        return ChatOpenAI(
-            model=model_name,
-            temperature=temperature,
-            api_key=api_key or "dummy-key-for-init",
-            base_url=base_url,
-            timeout=self.llm_timeout_seconds,
-            max_retries=self.llm_max_retries,
-            max_tokens=self.llm_max_tokens,
-        )
+        return self._build_chat_model(model_name, api_key, base_url)
 
     def _infer_fallback_expression(self, text: str, index: int, total: int) -> IgnisExpression:
         lowered = text.lower()
@@ -820,19 +843,41 @@ class IgnisAIService:
             return None, []
         return self._format_context_and_sources(documents)
 
-    def _rag_chain(self):
-        return self.prompt | self.llm | self.output_parser
+    def _rag_chain(self, llm: Optional[ChatOpenAI] = None):
+        return self.prompt | (llm or self.llm) | self.output_parser
+
+    def _log_fallback_switch(self, primary_error: BaseException) -> None:
+        logger.warning(
+            "Modelo principal (%s) recusou por limite de uso; usando a contingência %s: %s",
+            getattr(self.llm, "model_name", "?"),
+            getattr(self.fallback_llm, "model_name", "?"),
+            primary_error,
+        )
+
+    @staticmethod
+    def _generation_error(error: BaseException) -> RuntimeError:
+        logger.error("Erro durante a geração com LLM no LangChain: %s", error, exc_info=error)
+        return RuntimeError(f"Erro no processamento da IA: {error}")
 
     @staticmethod
     def _chain_input(context_text: str, question: str, history: Optional[List[ChatTurn]]) -> dict:
         return {"context": context_text, "history": format_history(history), "question": question}
 
     async def _agenerate(self, context_text: str, question: str, history: Optional[List[ChatTurn]]) -> str:
+        chain_input = self._chain_input(context_text, question, history)
         try:
-            return await self._rag_chain().ainvoke(self._chain_input(context_text, question, history))
+            return await self._rag_chain().ainvoke(chain_input)
+        except openai.RateLimitError as primary_error:
+            if self.fallback_llm is None:
+                raise self._generation_error(primary_error) from primary_error
+            self._log_fallback_switch(primary_error)
+            try:
+                return await self._rag_chain(self.fallback_llm).ainvoke(chain_input)
+            except Exception as fallback_error:
+                logger.error("Modelo de contingência também falhou: %s", fallback_error, exc_info=True)
+                raise self._generation_error(primary_error) from primary_error
         except Exception as llm_error:
-            logger.error("Erro durante a geração com LLM no LangChain: %s", llm_error, exc_info=True)
-            raise RuntimeError(f"Erro no processamento da IA: {llm_error}") from llm_error
+            raise self._generation_error(llm_error) from llm_error
 
     def _build_response(self, raw_answer: str, source_docs: List[SourceDocument]) -> AskIgnisResponse:
         clean_answer, primary_expression, segments = self._parse_expression_segments(raw_answer)
@@ -903,12 +948,26 @@ class IgnisAIService:
             return
 
         raw_chunks: List[str] = []
+        chain_input = self._chain_input(context_text, question, history)
         generation_started_at = time.perf_counter()
 
         async def capture_chunks() -> AsyncIterator[str]:
-            async for chunk in self._rag_chain().astream(self._chain_input(context_text, question, history)):
-                raw_chunks.append(chunk)
-                yield chunk
+            try:
+                async for chunk in self._rag_chain().astream(chain_input):
+                    raw_chunks.append(chunk)
+                    yield chunk
+                return
+            except openai.RateLimitError as primary_error:
+                if self.fallback_llm is None or raw_chunks:
+                    raise
+                self._log_fallback_switch(primary_error)
+            try:
+                async for chunk in self._rag_chain(self.fallback_llm).astream(chain_input):
+                    raw_chunks.append(chunk)
+                    yield chunk
+            except Exception as fallback_error:
+                logger.error("Modelo de contingência também falhou no streaming: %s", fallback_error, exc_info=True)
+                raise primary_error from fallback_error
 
         async for event in iter_expression_deltas(capture_chunks()):
             yield event

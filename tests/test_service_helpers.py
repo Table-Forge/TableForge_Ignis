@@ -1,8 +1,18 @@
 import asyncio
+import os
 import unittest
+from unittest.mock import patch
+
+import httpx
+import openai
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
 
 from models.schemas import ChatTurn, IgnisConfig
 from services.ai_service import (
+    GEMINI_BASE_URL,
+    GROQ_BASE_URL,
     IGNIS_PROMPT_TEMPLATE,
     IgnisAIService,
     build_retrieval_query,
@@ -93,3 +103,76 @@ class SystemCatalogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FallbackLlmTests(unittest.TestCase):
+    @staticmethod
+    def rate_limit_error():
+        return openai.RateLimitError(
+            "quota",
+            response=httpx.Response(429, request=httpx.Request("POST", "https://example")),
+            body=None,
+        )
+
+    def failing_llm(self):
+        def fail(_):
+            raise self.rate_limit_error()
+
+        return RunnableLambda(fail)
+
+    def service_with(self, llm, fallback_llm) -> IgnisAIService:
+        service = bare_service()
+        service.prompt = ChatPromptTemplate.from_template("{question}")
+        service.output_parser = StrOutputParser()
+        service.llm = llm
+        service.fallback_llm = fallback_llm
+        return service
+
+    def test_generation_switches_to_fallback_on_rate_limit(self):
+        service = self.service_with(self.failing_llm(), RunnableLambda(lambda _: "[confident] Resposta da contingência"))
+        answer = asyncio.run(service._agenerate("ctx", "Como funciona?", None))
+        self.assertEqual(answer, "[confident] Resposta da contingência")
+
+    def test_generation_without_fallback_keeps_rate_limit_as_cause(self):
+        service = self.service_with(self.failing_llm(), None)
+        with self.assertRaises(RuntimeError) as raised:
+            asyncio.run(service._agenerate("ctx", "Como funciona?", None))
+        self.assertIsInstance(raised.exception.__cause__, openai.RateLimitError)
+
+    def test_generation_reports_quota_when_fallback_also_fails(self):
+        service = self.service_with(self.failing_llm(), RunnableLambda(lambda _: 1 / 0))
+        with self.assertRaises(RuntimeError) as raised:
+            asyncio.run(service._agenerate("ctx", "Como funciona?", None))
+        self.assertIsInstance(raised.exception.__cause__, openai.RateLimitError)
+
+    def test_stream_switches_to_fallback_before_first_chunk(self):
+        service = self.service_with(self.failing_llm(), RunnableLambda(lambda _: "[wink] Pela contingência"))
+        service.expression_images = {}
+
+        async def fake_context(*args, **kwargs):
+            return "ctx", []
+
+        service._abuild_context = fake_context
+
+        async def run():
+            return [event async for event in service.astream("Como funciona?")]
+
+        events = asyncio.run(run())
+        self.assertEqual(events[-1][0], "done")
+        self.assertEqual(events[-1][1]["answer"], "Pela contingência")
+
+    def test_fallback_model_comes_from_env_and_reuses_primary_key(self):
+        service = bare_service()
+        service.temperature = 0.2
+        service.llm_timeout_seconds = 30
+        service.llm_max_retries = 1
+        service.llm_max_tokens = 900
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "gemini-key", "LLM_FALLBACK_MODEL": "", "LLM_FALLBACK_API_KEY": "", "LLM_FALLBACK_BASE_URL": ""}):
+            self.assertIsNone(service._init_fallback_llm())
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "gemini-key", "LLM_FALLBACK_MODEL": "gemini-3.5-flash-lite", "LLM_FALLBACK_API_KEY": "", "LLM_FALLBACK_BASE_URL": ""}):
+            fallback = service._init_fallback_llm()
+            self.assertEqual(fallback.model_name, "gemini-3.5-flash-lite")
+            self.assertEqual(fallback.openai_api_base, GEMINI_BASE_URL)
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "gemini-key", "LLM_FALLBACK_MODEL": "llama-3.3-70b-versatile", "LLM_FALLBACK_API_KEY": "gsk_groq", "LLM_FALLBACK_BASE_URL": ""}):
+            fallback = service._init_fallback_llm()
+            self.assertEqual(fallback.openai_api_base, GROQ_BASE_URL)
