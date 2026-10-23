@@ -5,11 +5,41 @@ import time
 from typing import Awaitable, Callable, Dict, List, Tuple
 
 import httpx
+import re
 from langchain_core.documents import Document
 
 logger = logging.getLogger("ignis.external_search")
 
 OPEN5E_SEARCH_URL = "https://api.open5e.com/v1/search/"
+
+OPEN5E_TERM_MAP = {
+    "descanso longo": "long rest",
+    "descanso curto": "short rest",
+    "descanso": "rest",
+    "combate": "combat",
+    "regras de combate": "combat",
+    "morte": "death",
+    "iniciativa": "initiative",
+    "ataque": "attack",
+    "magia": "spell",
+    "magias": "spells",
+    "vantagem": "advantage",
+    "desvantagem": "disadvantage",
+    "condicao": "condition",
+    "condicoes": "conditions",
+    "armadura": "armor",
+    "cura": "healing",
+}
+
+
+def _prepare_open5e_query(question: str) -> str:
+    normalized = question.lower()
+    for pt, en in OPEN5E_TERM_MAP.items():
+        if pt in normalized:
+            return en
+    cleaned = re.sub(r"\b(como|funciona|o|a|os|as|no|na|de|do|da|em|para|que|e|dnd|5e)\b", "", normalized)
+    return cleaned.strip() or question
+
 
 Searcher = Callable[[str, float], Awaitable[List[Document]]]
 
@@ -57,8 +87,9 @@ breaker = CircuitBreaker(
 
 
 async def search_open5e(question: str, timeout_seconds: float) -> List[Document]:
+    search_query = _prepare_open5e_query(question)
     async with httpx.AsyncClient(timeout=timeout_seconds) as client:
-        response = await client.get(OPEN5E_SEARCH_URL, params={"text": question, "limit": 3})
+        response = await client.get(OPEN5E_SEARCH_URL, params={"text": search_query, "limit": 3})
     response.raise_for_status()
 
     docs: List[Document] = []

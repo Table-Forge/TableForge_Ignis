@@ -303,10 +303,10 @@ Você é apaixonado por criação, acolhedor e caloroso como o fogo de uma larei
 
 4. REGRA DE OURO (DÚVIDAS TÉCNICAS E REGRAS DE RPG):
 - Para qualquer dúvida sobre regras mecânicas e sistemas de RPG:
-  - Use APENAS E EXCLUSIVAMENTE o contexto documental fornecido abaixo (compêndios locais e fontes externas verificadas).
-  - Nunca misture regras de sistemas/livros diferentes: verifique o cabeçalho de cada documento e utilize apenas os trechos do sistema correspondente à pergunta do viajante.
-  - Se a resposta para a dúvida mecânica não estiver contida de forma explícita no contexto extraído abaixo, você NUNCA deve inventar, supor ou deduzir regras de outros lugares.
-  - Em vez disso, admita com honestidade a falta de plantas na forja, dizendo obrigatoriamente algo como:
+  - Verifique os compêndios fornecidos no contexto documental abaixo.
+  - Se a dúvida for genérica e NÃO especificar o sistema (ex.: "como funciona o combate?", "quais as regras de descanso?"), e o contexto contiver documentos de múltiplos sistemas diferentes (como D&D, Tormenta, Alien, Cyberpunk), pergunte com acolhimento qual é o sistema da mesa antes de detalhar (ex.: "[neutral] As chamas da minha forja guardam compêndios de diversos universos (como D&D 5e, Tormenta 20, Pathfinder 2e...). Para qual sistema você gostaria de consultar essas regras, viajante?").
+  - Quando o sistema estiver especificado ou o contexto for claro sobre um sistema: utilize os trechos extraídos desse sistema para explicar a regra de forma clara, didática e estruturada. Para dúvidas abrangentes (como "regras de combate"), apresente o fluxo principal (iniciativa, rodadas, turnos e ações) fundamentado nos compêndios da forja.
+  - Se realmente NÃO houver qualquer documento relevante ou pertinente no contexto extraído, admita com honestidade:
 "[exhausted] As chamas da minha forja ainda não iluminaram esses pergaminhos, viajante. Não tenho as plantas para essa resposta no momento."
 
 5. EXPRESSÕES VISUAIS DINÂMICAS (OBRIGATÓRIO):
@@ -958,17 +958,17 @@ class IgnisAIService:
             )
         ]
 
-    async def _asearch_vector_store(self, query: str, search_filter: Optional[dict]) -> List[Document]:
+    async def _asearch_vector_store(self, query: str, search_filter: Optional[dict], k: int = 8) -> List[Document]:
         if self.vector_store is None:
             self._init_vector_store()
         if self.vector_store is None:
             return []
         search_kwargs = {"filter": search_filter} if search_filter else {}
         try:
-            return await self.vector_store.amax_marginal_relevance_search(query, k=6, fetch_k=20, **search_kwargs)
+            return await self.vector_store.asimilarity_search(query, k=k, **search_kwargs)
         except Exception:
             try:
-                return await self.vector_store.asimilarity_search(query, k=6, **search_kwargs)
+                return await self.vector_store.amax_marginal_relevance_search(query, k=k, fetch_k=max(40, k * 5), **search_kwargs)
             except Exception as search_error:
                 logger.error("Erro na busca por similaridade no ChromaDB: %s", search_error, exc_info=True)
                 raise RuntimeError(f"Erro ao consultar o banco vetorial: {search_error}") from search_error
@@ -979,7 +979,11 @@ class IgnisAIService:
 
         retrieval_query = build_retrieval_query(question, history)
         search_filter = self.system_catalog.filter_for(retrieval_query)
-        documents = await self._asearch_vector_store(retrieval_query, search_filter)
+        documents = await self._asearch_vector_store(retrieval_query, search_filter, k=8)
+        if len(documents) < 3 and search_filter is not None:
+            fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=8)
+            if fallback_docs:
+                documents = fallback_docs
         if len(documents) < 3 and self.enable_web_search:
             documents.extend(await fetch_external_docs(retrieval_query, include_duckduckgo=self.enable_duckduckgo))
         return documents

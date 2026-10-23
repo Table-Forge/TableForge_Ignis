@@ -24,6 +24,7 @@ from services.ai_service import (
     normalize_personality_prompt,
     parse_llm_chain,
 )
+from services.external_search import _prepare_open5e_query
 from services.secret_box import ENCRYPTED_PREFIX, SecretBox
 from services.system_catalog import SystemCatalog
 
@@ -74,6 +75,14 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(build_retrieval_query("E na versão 2024?", history), "Como funciona o teste contra a morte no D&D 5e? E na versão 2024?")
         self.assertEqual(build_retrieval_query("Quais as regras de combate e descanso longo?", history), "Quais as regras de combate e descanso longo?")
         self.assertEqual(build_retrieval_query("E na versão 2024?", None), "E na versão 2024?")
+
+
+class ExternalSearchTests(unittest.TestCase):
+    def test_prepare_open5e_query_maps_portuguese_terms(self):
+        self.assertEqual(_prepare_open5e_query("Regras de combate no D&D 5e"), "combat")
+        self.assertEqual(_prepare_open5e_query("como funciona o descanso longo?"), "long rest")
+        self.assertEqual(_prepare_open5e_query("teste contra a morte"), "death")
+        self.assertEqual(_prepare_open5e_query("grapple"), "grapple")
 
 
 class PersonalityPromptTests(unittest.TestCase):
