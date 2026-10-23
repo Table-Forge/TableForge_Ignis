@@ -9,7 +9,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 
-from models.schemas import ChatTurn, IgnisConfig
+from models.schemas import ChatTurn, IgnisConfig, IgnisProviderEntry
 from services.ai_service import (
     GEMINI_BASE_URL,
     GROQ_BASE_URL,
@@ -23,6 +23,7 @@ from services.ai_service import (
     normalize_personality_prompt,
     parse_llm_chain,
 )
+from services.secret_box import ENCRYPTED_PREFIX, SecretBox
 from services.system_catalog import SystemCatalog
 
 
@@ -191,6 +192,7 @@ class LlmChainTests(unittest.TestCase):
 
     def test_chain_is_built_per_provider_and_skips_entries_without_key(self):
         service = bare_service()
+        service.providers = []
         service.temperature = 0.2
         service.llm_timeout_seconds = 30
         service.llm_max_retries = 1
@@ -219,3 +221,85 @@ class LlmChainTests(unittest.TestCase):
             with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
                 legacy = service._init_llm_chain()
             self.assertEqual([candidate.label for candidate in legacy], ["gemini:gemini-3.8-flash"])
+
+
+class SecretBoxTests(unittest.TestCase):
+    def test_round_trip_with_secret(self):
+        box = SecretBox("segredo-forte")
+        sealed = box.seal("gsk_abc123")
+        self.assertTrue(sealed.startswith(ENCRYPTED_PREFIX))
+        self.assertEqual(box.open(sealed), "gsk_abc123")
+        self.assertIsNone(SecretBox("outro-segredo").open(sealed))
+
+    def test_without_secret_keeps_plain_text_and_refuses_encrypted(self):
+        box = SecretBox("")
+        self.assertEqual(box.seal("chave"), "chave")
+        self.assertEqual(box.open("chave"), "chave")
+        self.assertIsNone(box.open(ENCRYPTED_PREFIX + "qualquer"))
+        self.assertIsNone(box.open(None))
+
+
+class ProviderConfigTests(unittest.TestCase):
+    @staticmethod
+    def service_with_secret() -> IgnisAIService:
+        service = bare_service()
+        service.secret_box = SecretBox("segredo")
+        service.providers = []
+        service.model = "gemini-3.8-flash"
+        service.temperature = 0.2
+        service.llm_timeout_seconds = 30
+        service.llm_max_retries = 1
+        service.llm_max_tokens = 900
+        service.llm_chain_spec = []
+        return service
+
+    def test_merge_keeps_existing_key_when_blank_and_requires_key_for_new_entries(self):
+        service = self.service_with_secret()
+        service.providers = [{"id": "a", "provider": "gemini", "model": "gemini-3.8-flash", "api_key": "AIza-old"}]
+        merged = service._merge_providers(
+            [
+                IgnisProviderEntry(id="b", provider="groq", model="llama-3.1-8b-instant", api_key="gsk_new"),
+                IgnisProviderEntry(id="a", provider="gemini", model="gemini-3.5-flash-lite", api_key=""),
+            ]
+        )
+        self.assertEqual([(entry["id"], entry["model"], entry["api_key"]) for entry in merged], [("b", "llama-3.1-8b-instant", "gsk_new"), ("a", "gemini-3.5-flash-lite", "AIza-old")])
+        with self.assertRaises(ValueError):
+            service._merge_providers([IgnisProviderEntry(id="c", provider="groq", model="llama-3.1-8b-instant")])
+
+    def test_views_never_expose_the_key(self):
+        service = self.service_with_secret()
+        service.providers = [{"id": "a", "provider": "gemini", "model": "gemini-3.8-flash", "api_key": "AIza-1234"}]
+        view = service._provider_views()[0]
+        self.assertTrue(view.has_api_key)
+        self.assertEqual(view.api_key_hint, "1234")
+        self.assertNotIn("api_key", view.model_dump())
+        self.assertNotIn("AIza", view.model_dump_json())
+
+    def test_stored_payload_is_encrypted_and_restored(self):
+        service = self.service_with_secret()
+        service.providers = [{"id": "a", "provider": "gemini", "model": "gemini-3.8-flash", "api_key": "AIza-1234"}]
+        service.custom_prompt_template = "x" * 40
+        service.enable_web_search = True
+        service.expression_images = {}
+        saved = {}
+        service.config_store = type("Store", (), {"save": lambda self, payload: saved.update(payload), "location": "mem"})()
+        service._save_config()
+        stored = saved["providers"][0]
+        self.assertTrue(stored["api_key_encrypted"].startswith(ENCRYPTED_PREFIX))
+        self.assertNotIn("AIza", stored["api_key_encrypted"])
+        restored = service._restore_providers(saved["providers"])
+        self.assertEqual(restored[0]["api_key"], "AIza-1234")
+
+    def test_chain_prefers_configured_providers_over_env(self):
+        service = self.service_with_secret()
+        service.providers = [
+            {"id": "a", "provider": "gemini", "model": "gemini-3.8-flash", "api_key": "AIza"},
+            {"id": "b", "provider": "groq", "model": "llama-3.1-8b-instant", "api_key": None},
+            {"id": "c", "provider": "groq", "model": "llama-3.3-70b-versatile", "api_key": "gsk_x"},
+        ]
+        service.model = "gemini-3.8-flash"
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "env-key", "LLM_CHAIN": "", "GEMINI_BASE_URL": "", "GROQ_BASE_URL": ""}):
+            service.llm_chain_spec = parse_llm_chain("gemini:gemini-2.5-flash")
+            chain = service._init_llm_chain()
+        self.assertEqual([candidate.label for candidate in chain], ["gemini:gemini-3.8-flash", "groq:llama-3.3-70b-versatile"])
+        self.assertEqual(chain[1].llm.openai_api_base, GROQ_BASE_URL)

@@ -159,6 +159,15 @@ class AskEndpointTests(unittest.TestCase):
         self.assertIn("event: error", body)
         self.assertIn('"code": 503', body)
 
+    def test_providers_catalog_lists_gemini_and_groq(self):
+        with self.client_for(FakeService()) as client:
+            response = client.get("/providers")
+        self.assertEqual(response.status_code, 200)
+        catalog = {entry["provider"]: entry for entry in response.json()}
+        self.assertIn("gemini", catalog)
+        self.assertIn("groq", catalog)
+        self.assertIn("llama-3.3-70b-versatile", [model["id"] for model in catalog["groq"]["models"]])
+
     def test_health_reports_service_state(self):
         service = FakeService()
         with self.client_for(service) as client:

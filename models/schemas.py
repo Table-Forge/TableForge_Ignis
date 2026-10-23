@@ -234,6 +234,35 @@ class ErrorResponse(BaseModel):
     )
 
 
+IgnisProviderId = Literal["gemini", "groq"]
+MAX_PROVIDERS = 6
+
+
+class IgnisProviderEntry(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64, description="Identificador estável da entrada (gerado pelo Painel)")
+    provider: IgnisProviderId = Field(..., description="Provedor da chave e do modelo")
+    model: str = Field(..., min_length=1, max_length=120, description="Identificador do modelo no provedor")
+    api_key: Optional[str] = Field(
+        default=None,
+        exclude=True,
+        max_length=512,
+        description="Chave de API; só na escrita. Vazia mantém a chave já gravada para o mesmo id.",
+    )
+    has_api_key: bool = Field(default=False, description="Indica que há chave gravada para a entrada")
+    api_key_hint: str = Field(default="", description="Últimos caracteres da chave gravada")
+
+
+class IgnisProviderModel(BaseModel):
+    id: str
+    name: str
+
+
+class IgnisProviderCatalog(BaseModel):
+    provider: IgnisProviderId
+    name: str
+    models: List[IgnisProviderModel]
+
+
 class IgnisConfig(BaseModel):
     personality_prompt: str = Field(
         ...,
@@ -257,6 +286,19 @@ class IgnisConfig(BaseModel):
         default_factory=dict,
         description="Mapeamento de expressões para URLs de imagens",
     )
+    providers: List[IgnisProviderEntry] = Field(
+        default_factory=list,
+        max_length=MAX_PROVIDERS,
+        description="Cadeia ordenada de provedores: o primeiro é o principal, os demais entram quando o anterior esgota a cota",
+    )
+
+    @field_validator("providers")
+    @classmethod
+    def validate_unique_provider_ids(cls, value: List[IgnisProviderEntry]) -> List[IgnisProviderEntry]:
+        ids = [entry.id for entry in value]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Cada provedor da cadeia precisa de um id único.")
+        return value
 
     @field_validator("personality_prompt")
     @classmethod

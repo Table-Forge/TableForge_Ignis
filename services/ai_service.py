@@ -27,10 +27,13 @@ from models.schemas import (
     SourceDocument,
     SpeechSegment,
     normalize_ignis_expression,
+    IgnisProviderEntry,
 )
 from services.config_store import ConfigStore
 from services.embeddings import build_embeddings
 from services.external_search import fetch_external_docs
+from services.provider_catalog import PROVIDER_NAMES
+from services.secret_box import SecretBox
 from services.system_catalog import SystemCatalog, load_distinct_sources
 
 logger = logging.getLogger("ignis.ai_service")
@@ -535,6 +538,8 @@ class IgnisAIService:
         )
         self.expression_images: dict = {}
         self.custom_prompt_template: str = IGNIS_PROMPT_TEMPLATE
+        self.secret_box = SecretBox(os.getenv("IGNIS_CONFIG_SECRET"))
+        self.providers: List[dict] = []
         self._load_config()
 
         self.embeddings = build_embeddings()
@@ -569,6 +574,49 @@ class IgnisAIService:
             self.expression_images = data["expression_images"]
         if "personality_prompt" in data and data["personality_prompt"]:
             self.custom_prompt_template = normalize_personality_prompt(str(data["personality_prompt"]))
+        if "providers" in data and isinstance(data["providers"], list):
+            self.providers = self._restore_providers(data["providers"])
+            if self.providers:
+                self.model = self.providers[0]["model"]
+
+    def _restore_providers(self, stored: List[Any]) -> List[dict]:
+        restored: List[dict] = []
+        for item in stored:
+            if not isinstance(item, dict) or item.get("provider") not in LLM_PROVIDERS or not item.get("model") or not item.get("id"):
+                continue
+            restored.append(
+                {
+                    "id": str(item["id"]),
+                    "provider": str(item["provider"]),
+                    "model": str(item["model"]),
+                    "api_key": self.secret_box.open(item.get("api_key_encrypted")),
+                }
+            )
+        return restored
+
+    def _merge_providers(self, entries: List[IgnisProviderEntry]) -> List[dict]:
+        existing = {provider["id"]: provider for provider in self.providers}
+        merged: List[dict] = []
+        for entry in entries:
+            api_key = (entry.api_key or "").strip() or (existing.get(entry.id) or {}).get("api_key")
+            if not api_key:
+                raise ValueError(
+                    f"Informe a chave de API do provedor {PROVIDER_NAMES.get(entry.provider, entry.provider)} ({entry.model})."
+                )
+            merged.append({"id": entry.id, "provider": entry.provider, "model": entry.model, "api_key": api_key})
+        return merged
+
+    def _provider_views(self) -> List[IgnisProviderEntry]:
+        return [
+            IgnisProviderEntry(
+                id=provider["id"],
+                provider=provider["provider"],
+                model=provider["model"],
+                has_api_key=bool(provider["api_key"]),
+                api_key_hint=provider["api_key"][-4:] if provider["api_key"] else "",
+            )
+            for provider in self.providers
+        ]
 
     def _save_config(self) -> None:
         payload = {
@@ -577,6 +625,15 @@ class IgnisAIService:
             "model": self.model,
             "enable_web_search": self.enable_web_search,
             "expression_images": self.expression_images,
+            "providers": [
+                {
+                    "id": provider["id"],
+                    "provider": provider["provider"],
+                    "model": provider["model"],
+                    "api_key_encrypted": self.secret_box.seal(provider["api_key"]) if provider["api_key"] else None,
+                }
+                for provider in self.providers
+            ],
         }
         try:
             self.config_store.save(payload)
@@ -608,12 +665,14 @@ class IgnisAIService:
             model=self.model,
             enable_web_search=self.enable_web_search,
             expression_images=self.expression_images,
+            providers=self._provider_views(),
         )
 
     def update_config(self, new_config: IgnisConfig) -> IgnisConfig:
+        self.providers = self._merge_providers(new_config.providers)
         self.custom_prompt_template = normalize_personality_prompt(new_config.personality_prompt)
         self.temperature = new_config.temperature
-        self.model = new_config.model
+        self.model = self.providers[0]["model"] if self.providers else new_config.model
         self.enable_web_search = new_config.enable_web_search
         self.expression_images = new_config.expression_images
         self._rebuild_runtime()
@@ -668,9 +727,21 @@ class IgnisAIService:
             max_tokens=self.llm_max_tokens,
         )
 
-    def _init_llm_chain(self) -> List[LlmCandidate]:
+    def _candidates_from_providers(self) -> List[LlmCandidate]:
         candidates: List[LlmCandidate] = []
-        for index, entry in enumerate(self.llm_chain_spec):
+        for provider in self.providers:
+            entry = LlmChainEntry(provider["provider"], provider["model"])
+            if not provider["api_key"]:
+                logger.warning("Provedor configurado %s ignorado: chave indisponível.", entry.label)
+                continue
+            spec = LLM_PROVIDERS[entry.provider]
+            base_url = os.getenv(spec.base_url_env) or spec.default_base_url
+            candidates.append(LlmCandidate(entry, self._build_chat_model(entry.model, provider["api_key"], base_url)))
+        return candidates
+
+    def _init_llm_chain(self) -> List[LlmCandidate]:
+        candidates = self._candidates_from_providers()
+        for index, entry in enumerate(self.llm_chain_spec if not candidates else []):
             provider = LLM_PROVIDERS[entry.provider]
             api_key = os.getenv(provider.key_env, "").strip()
             if not api_key:

@@ -6,7 +6,7 @@ import logging
 import os
 import secrets
 import time
-from typing import AsyncGenerator, Deque, Dict, Optional, Tuple
+from typing import AsyncGenerator, Deque, Dict, Optional, Tuple, List
 
 from dotenv import load_dotenv
 import openai
@@ -23,7 +23,9 @@ from models.schemas import (
     ErrorResponse,
     HealthResponse,
     IgnisConfig,
+    IgnisProviderCatalog,
 )
+from services.provider_catalog import PROVIDER_CATALOG
 from services.ai_service import get_ai_service, peek_ai_service
 
 load_dotenv(override=True)
@@ -316,7 +318,23 @@ async def get_ignis_config() -> IgnisConfig:
 )
 async def update_ignis_config(config: IgnisConfig) -> IgnisConfig:
     service = get_ai_service()
-    return await asyncio.to_thread(service.update_config, config)
+    await service.arefresh_config()
+    try:
+        return await asyncio.to_thread(service.update_config, config)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@app.get(
+    "/providers",
+    response_model=List[IgnisProviderCatalog],
+    status_code=status.HTTP_200_OK,
+    tags=["Ignis"],
+    summary="Catálogo de provedores e modelos disponíveis para a cadeia do Ignis",
+    dependencies=[Depends(verify_ignis_api_key)],
+)
+async def get_ignis_providers() -> List[IgnisProviderCatalog]:
+    return [IgnisProviderCatalog(**entry) for entry in PROVIDER_CATALOG]
 
 
 def admit_ask_request(payload: AskIgnisRequest, http_request: Request, route: str) -> Tuple[Optional[str], str]:
