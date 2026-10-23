@@ -4,18 +4,21 @@ import logging
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any, AsyncIterator, List, Optional, Tuple
 import unicodedata
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
+from langchain_core.messages import SystemMessage
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import PromptTemplate
+from langchain_core.prompts import ChatPromptTemplate, HumanMessagePromptTemplate
 from langchain_openai import ChatOpenAI
 
 from models.schemas import (
     EXPRESSION_ALIASES,
     AskIgnisResponse,
+    ChatTurn,
     IgnisConfig,
     IgnisExpression,
     SourceDocument,
@@ -25,6 +28,7 @@ from models.schemas import (
 from services.config_store import ConfigStore
 from services.embeddings import build_embeddings
 from services.external_search import fetch_external_docs
+from services.system_catalog import SystemCatalog, load_distinct_sources
 
 logger = logging.getLogger("ignis.ai_service")
 
@@ -314,15 +318,33 @@ Você possui 10 expressões visuais na interface do usuário:
 
 Inicie CADA parágrafo com a tag entre colchetes correspondente à sua expressão naquele momento. Para dúvidas de regras e sistemas, estruture em 2 a 4 parágrafos. Para saudações simples e conversa casual, responda em 1 único parágrafo com [neutral] ou [wink].
 
----------------------
-CONTEXTO DOS COMPÊNDIOS DA FORJA:
+6. IDIOMA E CONTINUIDADE:
+- Responda sempre no mesmo idioma em que o viajante escreveu (português, inglês ou espanhol), mantendo as tags de expressão em inglês exatamente como listadas acima.
+- Use a conversa recente apenas para entender perguntas de continuação (ex.: "e na versão 2024?"); não repita respostas anteriores.
+
+7. EXEMPLO DO FORMATO ESPERADO:
+[focused-on-paper] Deixe-me abrir o compêndio na bigorna, viajante.
+
+[confident] Segundo o trecho consultado, a regra se aplica assim: (explicação objetiva baseada apenas no contexto).
+
+[wink] Que os dados forjem um 20 natural para você!"""
+
+HUMAN_PROMPT_TEMPLATE = """CONTEXTO DOS COMPÊNDIOS DA FORJA:
 {context}
 ---------------------
-
+CONVERSA RECENTE COM O VIAJANTE:
+{history}
+---------------------
 DÚVIDA DO VIAJANTE:
 {question}
 
 RESPOSTA DE IGNIS:"""
+
+LEGACY_CONTEXT_MARKER = "CONTEXTO DOS COMPÊNDIOS DA FORJA:"
+
+NO_HISTORY_TEXT = "(sem conversa anterior)"
+
+FOLLOW_UP_MAX_WORDS = 4
 
 
 
@@ -390,6 +412,32 @@ async def iter_expression_deltas(chunks: AsyncIterator[str]) -> AsyncIterator[St
         yield "delta", {"expression": expression, "text": buffer}
 
 
+def normalize_personality_prompt(template: str) -> str:
+    marker_index = template.find(LEGACY_CONTEXT_MARKER)
+    if marker_index == -1:
+        return template.strip()
+    return template[:marker_index].rstrip().rstrip("-").strip()
+
+
+def format_history(history: Optional[List[ChatTurn]]) -> str:
+    if not history:
+        return NO_HISTORY_TEXT
+    return "\n".join(
+        f"{'Viajante' if turn.role == 'user' else 'Ignis'}: {turn.text.strip()}" for turn in history
+    )
+
+
+def build_retrieval_query(question: str, history: Optional[List[ChatTurn]]) -> str:
+    if not history or len(question.split()) > FOLLOW_UP_MAX_WORDS:
+        return question
+    last_user_turn = next((turn.text for turn in reversed(history) if turn.role == "user"), "")
+    return f"{last_user_turn} {question}".strip()
+
+
+def elapsed_ms(started_at: float) -> int:
+    return int((time.perf_counter() - started_at) * 1000)
+
+
 class IgnisAIService:
     def __init__(
         self,
@@ -403,6 +451,7 @@ class IgnisAIService:
         self.enable_duckduckgo = env_flag("ENABLE_DUCKDUCKGO_SEARCH", True)
         self.llm_timeout_seconds = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
         self.llm_max_retries = int(os.getenv("LLM_MAX_RETRIES", "1"))
+        self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "900"))
 
         self.config_store = ConfigStore(
             local_path=self.base_dir / "ignis_config.json",
@@ -419,12 +468,10 @@ class IgnisAIService:
 
         self.vector_store: Optional[Chroma] = None
         self._init_vector_store()
+        self.system_catalog = self._load_system_catalog()
 
         self.llm = self._init_llm()
-        self.prompt = PromptTemplate(
-            template=self.custom_prompt_template,
-            input_variables=["context", "question"],
-        )
+        self.prompt = self._build_prompt()
         self.output_parser = StrOutputParser()
 
     def _load_config(self) -> None:
@@ -447,7 +494,7 @@ class IgnisAIService:
         if "expression_images" in data and isinstance(data["expression_images"], dict):
             self.expression_images = data["expression_images"]
         if "personality_prompt" in data and data["personality_prompt"]:
-            self.custom_prompt_template = data["personality_prompt"]
+            self.custom_prompt_template = normalize_personality_prompt(str(data["personality_prompt"]))
 
     def _save_config(self) -> None:
         payload = {
@@ -464,10 +511,7 @@ class IgnisAIService:
             raise RuntimeError("Não foi possível persistir a configuração do Ignis.") from error
 
     def _rebuild_runtime(self) -> None:
-        self.prompt = PromptTemplate(
-            template=self.custom_prompt_template,
-            input_variables=["context", "question"],
-        )
+        self.prompt = self._build_prompt()
         self.llm = self._init_llm()
 
     async def arefresh_config(self) -> None:
@@ -492,7 +536,7 @@ class IgnisAIService:
         )
 
     def update_config(self, new_config: IgnisConfig) -> IgnisConfig:
-        self.custom_prompt_template = new_config.personality_prompt
+        self.custom_prompt_template = normalize_personality_prompt(new_config.personality_prompt)
         self.temperature = new_config.temperature
         self.model = new_config.model
         self.enable_web_search = new_config.enable_web_search
@@ -500,6 +544,24 @@ class IgnisAIService:
         self._rebuild_runtime()
         self._save_config()
         return self.get_config()
+
+    def _build_prompt(self) -> ChatPromptTemplate:
+        return ChatPromptTemplate.from_messages(
+            [
+                SystemMessage(content=self.custom_prompt_template),
+                HumanMessagePromptTemplate.from_template(HUMAN_PROMPT_TEMPLATE),
+            ]
+        )
+
+    def _load_system_catalog(self) -> SystemCatalog:
+        try:
+            sources = load_distinct_sources(self.chroma_dir)
+        except Exception as error:
+            logger.warning("Não foi possível listar as fontes do ChromaDB para o filtro por sistema: %s", error)
+            sources = []
+        catalog = SystemCatalog(sources)
+        logger.info("Catálogo de sistemas carregado: %d fontes em %d sistemas", len(sources), catalog.system_count)
+        return catalog
 
     def _init_vector_store(self) -> None:
         try:
@@ -553,6 +615,7 @@ class IgnisAIService:
             base_url=base_url,
             timeout=self.llm_timeout_seconds,
             max_retries=self.llm_max_retries,
+            max_tokens=self.llm_max_tokens,
         )
 
     def _infer_fallback_expression(self, text: str, index: int, total: int) -> IgnisExpression:
@@ -706,27 +769,30 @@ class IgnisAIService:
             )
         ]
 
-    async def _asearch_vector_store(self, question: str) -> List[Document]:
+    async def _asearch_vector_store(self, query: str, search_filter: Optional[dict]) -> List[Document]:
         if self.vector_store is None:
             self._init_vector_store()
         if self.vector_store is None:
             return []
+        search_kwargs = {"filter": search_filter} if search_filter else {}
         try:
-            return await self.vector_store.amax_marginal_relevance_search(question, k=6, fetch_k=20)
+            return await self.vector_store.amax_marginal_relevance_search(query, k=6, fetch_k=20, **search_kwargs)
         except Exception:
             try:
-                return await self.vector_store.asimilarity_search(question, k=6)
+                return await self.vector_store.asimilarity_search(query, k=6, **search_kwargs)
             except Exception as search_error:
                 logger.error("Erro na busca por similaridade no ChromaDB: %s", search_error, exc_info=True)
                 raise RuntimeError(f"Erro ao consultar o banco vetorial: {search_error}") from search_error
 
-    async def _aretrieve(self, question: str, is_panel: bool) -> List[Document]:
+    async def _aretrieve(self, question: str, is_panel: bool, history: Optional[List[ChatTurn]]) -> List[Document]:
         if self._is_platform_question(question):
             return self._platform_guide_docs(is_panel)
 
-        documents = await self._asearch_vector_store(question)
+        retrieval_query = build_retrieval_query(question, history)
+        search_filter = self.system_catalog.filter_for(retrieval_query)
+        documents = await self._asearch_vector_store(retrieval_query, search_filter)
         if len(documents) < 3 and self.enable_web_search:
-            documents.extend(await fetch_external_docs(question, include_duckduckgo=self.enable_duckduckgo))
+            documents.extend(await fetch_external_docs(retrieval_query, include_duckduckgo=self.enable_duckduckgo))
         return documents
 
     async def _abuild_context(
@@ -734,20 +800,22 @@ class IgnisAIService:
         question: str,
         user_id: Optional[str],
         client_source: str,
+        history: Optional[List[ChatTurn]],
     ) -> Tuple[Optional[str], List[SourceDocument]]:
         await self.arefresh_config()
         is_panel = str(client_source).strip().lower() == "panel"
         logger.info(
-            "Consulta recebida para o Ignis. Usuário: %s | Origem: %s | Pergunta: %s",
+            "Consulta recebida para o Ignis. Usuário: %s | Origem: %s | Histórico: %d | Pergunta: %s",
             user_id,
             "panel" if is_panel else "app",
+            len(history or []),
             question,
         )
 
         if self._is_greeting_or_casual(question):
             return CASUAL_CONTEXT, []
 
-        documents = await self._aretrieve(question, is_panel)
+        documents = await self._aretrieve(question, is_panel, history)
         if not documents:
             return None, []
         return self._format_context_and_sources(documents)
@@ -755,9 +823,13 @@ class IgnisAIService:
     def _rag_chain(self):
         return self.prompt | self.llm | self.output_parser
 
-    async def _agenerate(self, context_text: str, question: str) -> str:
+    @staticmethod
+    def _chain_input(context_text: str, question: str, history: Optional[List[ChatTurn]]) -> dict:
+        return {"context": context_text, "history": format_history(history), "question": question}
+
+    async def _agenerate(self, context_text: str, question: str, history: Optional[List[ChatTurn]]) -> str:
         try:
-            return await self._rag_chain().ainvoke({"context": context_text, "question": question})
+            return await self._rag_chain().ainvoke(self._chain_input(context_text, question, history))
         except Exception as llm_error:
             logger.error("Erro durante a geração com LLM no LangChain: %s", llm_error, exc_info=True)
             raise RuntimeError(f"Erro no processamento da IA: {llm_error}") from llm_error
@@ -780,17 +852,34 @@ class IgnisAIService:
             source_documents=[],
         )
 
+    @staticmethod
+    def _log_timing(user_id: Optional[str], started_at: float, retrieval_ms: int, generation_ms: int, sources: int) -> None:
+        logger.info(
+            "Ignis respondeu | user_id: %s | retrieval: %d ms | geração: %d ms | total: %d ms | fontes: %d",
+            user_id,
+            retrieval_ms,
+            generation_ms,
+            elapsed_ms(started_at),
+            sources,
+        )
+
     async def aquery(
         self,
         question: str,
         user_id: Optional[str] = None,
         client_source: str = "app",
+        history: Optional[List[ChatTurn]] = None,
     ) -> AskIgnisResponse:
-        context_text, source_docs = await self._abuild_context(question, user_id, client_source)
+        started_at = time.perf_counter()
+        context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
+        retrieval_ms = elapsed_ms(started_at)
         if context_text is None:
+            self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
             return self._no_sources_response()
 
-        raw_answer = await self._agenerate(context_text, question)
+        generation_started_at = time.perf_counter()
+        raw_answer = await self._agenerate(context_text, question, history)
+        self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
         return self._build_response(raw_answer, source_docs)
 
     async def astream(
@@ -798,27 +887,33 @@ class IgnisAIService:
         question: str,
         user_id: Optional[str] = None,
         client_source: str = "app",
+        history: Optional[List[ChatTurn]] = None,
     ) -> AsyncIterator[StreamEvent]:
-        context_text, source_docs = await self._abuild_context(question, user_id, client_source)
+        started_at = time.perf_counter()
+        context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
+        retrieval_ms = elapsed_ms(started_at)
         yield "sources", [source.model_dump() for source in source_docs]
 
         if context_text is None:
             response = self._no_sources_response()
             yield "expression", {"expression": response.expression}
             yield "delta", {"expression": response.expression, "text": response.answer}
+            self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
             yield "done", response.model_dump()
             return
 
         raw_chunks: List[str] = []
+        generation_started_at = time.perf_counter()
 
         async def capture_chunks() -> AsyncIterator[str]:
-            async for chunk in self._rag_chain().astream({"context": context_text, "question": question}):
+            async for chunk in self._rag_chain().astream(self._chain_input(context_text, question, history)):
                 raw_chunks.append(chunk)
                 yield chunk
 
         async for event in iter_expression_deltas(capture_chunks()):
             yield event
 
+        self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
         yield "done", self._build_response("".join(raw_chunks), source_docs).model_dump()
 
 

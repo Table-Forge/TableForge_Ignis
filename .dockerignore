@@ -14,3 +14,4 @@ docs/*.pdf
 firebase-service-account.json
 *firebase-adminsdk*.json
 *tableforgeprod-*.json
+tests/

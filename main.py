@@ -398,6 +398,7 @@ async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnis
                 question=payload.question,
                 user_id=user_identifier,
                 client_source=client_source,
+                history=payload.history,
             ),
             timeout=REQUEST_DEADLINE_SECONDS,
         )
@@ -448,6 +449,7 @@ async def ask_ignis_stream(payload: AskIgnisRequest, http_request: Request) -> S
                     question=payload.question,
                     user_id=user_identifier,
                     client_source=client_source,
+                    history=payload.history,
                 ):
                     yield format_sse(event_name, data)
         except TimeoutError:

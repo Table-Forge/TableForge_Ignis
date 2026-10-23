@@ -108,6 +108,25 @@ class SourceDocument(BaseModel):
     )
 
 
+MAX_HISTORY_TURNS = 6
+MIN_PERSONALITY_PROMPT_LENGTH = 40
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "ignis"] = Field(
+        ...,
+        description="Autor do turno anterior: `user` (viajante) ou `ignis`",
+        examples=["user"],
+    )
+    text: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000,
+        description="Texto do turno anterior da conversa",
+        examples=["Como funciona o teste contra a morte no D&D 5e?"],
+    )
+
+
 class AskIgnisRequest(BaseModel):
     question: str = Field(
         ...,
@@ -126,6 +145,18 @@ class AskIgnisRequest(BaseModel):
         description="Origem da consulta (`app` para aplicativo mobile ou `panel` para o painel web de lojistas)",
         examples=["app"],
     )
+    history: List[ChatTurn] = Field(
+        default_factory=list,
+        description=(
+            "Turnos anteriores da conversa, do mais antigo ao mais recente, para perguntas de continuação. "
+            f"Apenas os últimos {MAX_HISTORY_TURNS} são considerados."
+        ),
+    )
+
+    @field_validator("history")
+    @classmethod
+    def keep_recent_history(cls, value: List[ChatTurn]) -> List[ChatTurn]:
+        return value[-MAX_HISTORY_TURNS:]
 
     @field_validator("question")
     @classmethod
@@ -226,6 +257,16 @@ class IgnisConfig(BaseModel):
         default_factory=dict,
         description="Mapeamento de expressões para URLs de imagens",
     )
+
+    @field_validator("personality_prompt")
+    @classmethod
+    def validate_personality_prompt(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < MIN_PERSONALITY_PROMPT_LENGTH:
+            raise ValueError(
+                f"A personalidade do Ignis precisa de pelo menos {MIN_PERSONALITY_PROMPT_LENGTH} caracteres."
+            )
+        return cleaned
 
 
 AskForgeRequest = AskIgnisRequest
