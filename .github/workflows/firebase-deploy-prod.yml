@@ -38,6 +38,7 @@ jobs:
             --memory 4Gi \
             --cpu 2 \
             --timeout 120 \
+            --min-instances 1 \
             --add-volume name=chroma-storage,type=cloud-storage,bucket=tableforgeprod.firebasestorage.app,readonly=true \
             --add-volume-mount volume=chroma-storage,mount-path=/mnt/chroma_bucket \
             --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,ENABLE_WEB_SEARCH=true,GEMINI_MODEL=gemini-3.8-flash,GEMINI_TEMPERATURE=0.2,SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},GEMINI_API_KEY=${GEMINI_API_KEY},IGNIS_API_KEY=${IGNIS_API_KEY}"
