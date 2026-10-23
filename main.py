@@ -26,7 +26,7 @@ from models.schemas import (
     IgnisProviderCatalog,
 )
 from services.provider_catalog import PROVIDER_CATALOG
-from services.ai_service import get_ai_service, peek_ai_service
+from services.ai_service import NoProviderConfiguredError, get_ai_service, peek_ai_service
 
 load_dotenv(override=True)
 
@@ -428,6 +428,9 @@ async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnis
             payload.question,
         )
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=TIMEOUT_MESSAGE) from exc
+    except NoProviderConfiguredError as exc:
+        logger.warning("Consulta recusada: nenhum provedor de IA configurado.")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except Exception as exc:
         if is_provider_rate_limit(exc):
             logger.warning("Provedor de IA recusou a consulta por limite de uso: %s", exc)
@@ -478,6 +481,9 @@ async def ask_ignis_stream(payload: AskIgnisRequest, http_request: Request) -> S
                 payload.question,
             )
             yield format_sse("error", build_error_payload(status.HTTP_504_GATEWAY_TIMEOUT, TIMEOUT_MESSAGE))
+        except NoProviderConfiguredError as exc:
+            logger.warning("Streaming recusado: nenhum provedor de IA configurado.")
+            yield format_sse("error", build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)))
         except Exception as exc:
             if is_provider_rate_limit(exc):
                 logger.warning("Provedor de IA recusou o streaming por limite de uso: %s", exc)

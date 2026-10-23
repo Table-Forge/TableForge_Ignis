@@ -352,6 +352,16 @@ GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 
+NO_PROVIDER_MESSAGE = (
+    "O Ignis ainda não tem nenhum provedor de IA configurado. "
+    "Cadastre a cadeia de modelos nas configurações do Ignis no Painel."
+)
+
+
+class NoProviderConfiguredError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True)
 class LlmProvider:
     key_env: str
@@ -549,7 +559,7 @@ class IgnisAIService:
         self.system_catalog = self._load_system_catalog()
 
         self.llm_chain = self._init_llm_chain()
-        self.llm = self.llm_chain[0].llm
+        self.llm = self.llm_chain[0].llm if self.llm_chain else None
         self.prompt = self._build_prompt()
         self.output_parser = StrOutputParser()
 
@@ -644,7 +654,7 @@ class IgnisAIService:
     def _rebuild_runtime(self) -> None:
         self.prompt = self._build_prompt()
         self.llm_chain = self._init_llm_chain()
-        self.llm = self.llm_chain[0].llm
+        self.llm = self.llm_chain[0].llm if self.llm_chain else None
 
     async def arefresh_config(self) -> None:
         try:
@@ -752,11 +762,18 @@ class IgnisAIService:
             candidates.append(
                 LlmCandidate(LlmChainEntry(entry.provider, model_name), self._build_chat_model(model_name, api_key, base_url))
             )
-        if not candidates:
+        if not candidates and primary_api_key():
             llm = self._init_llm()
             candidates.append(LlmCandidate(LlmChainEntry(legacy_provider_name(primary_api_key()), llm.model_name), llm))
+        if not candidates:
+            logger.warning("Nenhum provedor de IA configurado: cadastre a cadeia de modelos no Painel.")
+            return []
         logger.info("Cadeia de modelos do Ignis: %s", " -> ".join(candidate.label for candidate in candidates))
         return candidates
+
+    def _ensure_provider(self) -> None:
+        if not self.llm_chain:
+            raise NoProviderConfiguredError(NO_PROVIDER_MESSAGE)
 
     def _init_llm(self) -> ChatOpenAI:
         api_key = primary_api_key()
@@ -1056,6 +1073,7 @@ class IgnisAIService:
         client_source: str = "app",
         history: Optional[List[ChatTurn]] = None,
     ) -> AskIgnisResponse:
+        self._ensure_provider()
         started_at = time.perf_counter()
         context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
         retrieval_ms = elapsed_ms(started_at)
@@ -1075,6 +1093,7 @@ class IgnisAIService:
         client_source: str = "app",
         history: Optional[List[ChatTurn]] = None,
     ) -> AsyncIterator[StreamEvent]:
+        self._ensure_provider()
         started_at = time.perf_counter()
         context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
         retrieval_ms = elapsed_ms(started_at)

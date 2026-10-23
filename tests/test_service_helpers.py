@@ -17,6 +17,7 @@ from services.ai_service import (
     IgnisAIService,
     LlmCandidate,
     LlmChainEntry,
+    NoProviderConfiguredError,
     build_retrieval_query,
     format_history,
     iter_expression_deltas,
@@ -221,6 +222,15 @@ class LlmChainTests(unittest.TestCase):
             with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
                 legacy = service._init_llm_chain()
             self.assertEqual([candidate.label for candidate in legacy], ["gemini:gemini-3.8-flash"])
+
+            with patch.dict(os.environ, {"GEMINI_API_KEY": "", "GROQ_API_KEY": "", "OPENAI_API_KEY": ""}):
+                self.assertEqual(service._init_llm_chain(), [])
+
+    def test_query_without_any_provider_fails_with_setup_message(self):
+        service = bare_service()
+        service.llm_chain = []
+        with self.assertRaises(NoProviderConfiguredError):
+            asyncio.run(service.aquery("Como funciona?"))
 
 
 class SecretBoxTests(unittest.TestCase):

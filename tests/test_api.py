@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 import main
+from services.ai_service import NO_PROVIDER_MESSAGE, NoProviderConfiguredError
 from models.schemas import AskIgnisResponse, SpeechSegment
 
 CANNED = "[focused-on-paper] Consultando o compêndio.\n\n[confident] A regra vale.\n\n[wink] Boa sorte!"
@@ -158,6 +159,13 @@ class AskEndpointTests(unittest.TestCase):
             body = "".join(response.iter_text())
         self.assertIn("event: error", body)
         self.assertIn('"code": 503', body)
+
+    def test_missing_provider_returns_503_with_setup_message(self):
+        service = FakeService(fail=NoProviderConfiguredError(NO_PROVIDER_MESSAGE))
+        with self.client_for(service) as client:
+            response = client.post("/ask-ignis", json={"question": "pergunta qualquer"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["message"], NO_PROVIDER_MESSAGE)
 
     def test_providers_catalog_lists_gemini_and_groq(self):
         with self.client_for(FakeService()) as client:
