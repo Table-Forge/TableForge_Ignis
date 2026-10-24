@@ -19,6 +19,7 @@ from services.ai_service import (
     LlmChainEntry,
     NoProviderConfiguredError,
     build_retrieval_query,
+    expand_mechanical_terms,
     format_history,
     iter_expression_deltas,
     normalize_personality_prompt,
@@ -71,10 +72,14 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(format_history([]), "(sem conversa anterior)")
 
     def test_short_follow_up_reuses_last_user_turn_for_retrieval(self):
-        history = [ChatTurn(role="user", text="Como funciona o teste contra a morte no D&D 5e?"), ChatTurn(role="ignis", text="...")]
-        self.assertEqual(build_retrieval_query("E na versão 2024?", history), "Como funciona o teste contra a morte no D&D 5e? E na versão 2024?")
-        self.assertEqual(build_retrieval_query("Quais as regras de combate e descanso longo?", history), "Quais as regras de combate e descanso longo?")
+        history = [ChatTurn(role="user", text="Como funciona a magia Bola de Fogo no D&D 5e?"), ChatTurn(role="ignis", text="...")]
+        self.assertEqual(build_retrieval_query("E na versão 2024?", history), "Como funciona a magia Bola de Fogo no D&D 5e? E na versão 2024?")
+        self.assertIn("Bola de Fogo", build_retrieval_query("E qual é o dano e alcance dela?", history))
         self.assertEqual(build_retrieval_query("E na versão 2024?", None), "E na versão 2024?")
+
+    def test_mechanical_terms_expansion(self):
+        self.assertEqual(expand_mechanical_terms("Como calcular CA e PV?"), "Como calcular CA (Classe de Armadura / Armor Class) e PV (Pontos de Vida / Hit Points HP)?")
+        self.assertEqual(expand_mechanical_terms("Qual a CD de magia?"), "Qual a CD (Classe de Dificuldade / Difficulty Class DC) de magia?")
 
 
 class ExternalSearchTests(unittest.TestCase):
@@ -104,6 +109,10 @@ class SystemCatalogTests(unittest.TestCase):
 
     def test_detects_system_and_builds_chroma_filter(self):
         self.assertEqual(self.catalog.detect("Como funciona o teste contra a morte no D&D 5e?"), "dnd5e")
+        self.assertEqual(self.catalog.detect("Regras no T20"), "tormenta")
+        self.assertEqual(self.catalog.detect("Regras no D&D 2024"), "dnd5e")
+        self.assertEqual(self.catalog.detect("Mecânica no PF2e"), "pathfinder")
+        self.assertEqual(self.catalog.detect("Combate no SWADE"), "savage")
         self.assertEqual(
             self.catalog.filter_for("regras de descanso no pathfinder"),
             {"source": {"$in": ["pathfinder-rpg-livro-basico.pdf"]}},

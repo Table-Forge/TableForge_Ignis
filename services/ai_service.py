@@ -306,6 +306,9 @@ Você é apaixonado por criação, acolhedor e caloroso como o fogo de uma larei
   - Verifique os compêndios fornecidos no contexto documental abaixo.
   - Se a dúvida for genérica e NÃO especificar o sistema (ex.: "como funciona o combate?", "quais as regras de descanso?"), e o contexto contiver documentos de múltiplos sistemas diferentes (como D&D, Tormenta, Alien, Cyberpunk), pergunte com acolhimento qual é o sistema da mesa antes de detalhar (ex.: "[neutral] As chamas da minha forja guardam compêndios de diversos universos (como D&D 5e, Tormenta 20, Pathfinder 2e...). Para qual sistema você gostaria de consultar essas regras, viajante?").
   - Quando o sistema estiver especificado ou o contexto for claro sobre um sistema: utilize os trechos extraídos desse sistema para explicar a regra de forma clara, didática e estruturada. Para dúvidas abrangentes (como "regras de combate"), apresente o fluxo principal (iniciativa, rodadas, turnos e ações) fundamentado nos compêndios da forja.
+  - Se o viajante pedir ajuda para criar um personagem ou ficha (ex.: "como crio um mago?", "passo a passo de ficha"), apresente o fluxo estruturado (Raça -> Classe -> Atributos -> Equipamento/Magias) e lembre-o de que pode salvar e gerenciar sua ficha na aba de Fichas/Personagens do TableForge.
+  - Se houver divergência entre a edição clássica de 2014 e a revisão de 2024 em D&D, mencione ambas com clareza (ex.: "Na versão clássica de 2014... Já na versão 2024...").
+  - Para tabelas de progressão extensas (níveis 1 a 20), explique o funcionamento geral, cite os primeiros níveis e aponte o livro/página para consulta completa.
   - Se realmente NÃO houver qualquer documento relevante ou pertinente no contexto extraído, admita com honestidade:
 "[exhausted] As chamas da minha forja ainda não iluminaram esses pergaminhos, viajante. Não tenho as plantas para essa resposta no momento."
 
@@ -480,11 +483,44 @@ def format_history(history: Optional[List[ChatTurn]]) -> str:
     )
 
 
+COREFERENCE_PATTERN = re.compile(
+    r"\b(del[ae]s?|dess[ae]s?|dest[ae]s?|diss?o|el[ae]s?|ess[ae]s?|est[ae]s?|aqu[ei]l[oa]s?|ness[ae]s?|"
+    r"qual o (dano|alcance|custo|tempo|efeito|raio|alvo)|"
+    r"quant[oa]s? (alvos?|dados?|turnos?|rodadas?|vezes)|"
+    r"e (se|como|qual|no|na|em|quanto)|"
+    r"e na vers[aã]o|e no n[ií]vel)\b",
+    re.IGNORECASE,
+)
+
+MECHANICAL_EXPANSIONS = [
+    (re.compile(r"\b(ca|classe de armadura)\b", re.IGNORECASE), "CA (Classe de Armadura / Armor Class)"),
+    (re.compile(r"\b(cd|classe de dificuldade)\b", re.IGNORECASE), "CD (Classe de Dificuldade / Difficulty Class DC)"),
+    (re.compile(r"\b(pv|pontos de vida)\b", re.IGNORECASE), "PV (Pontos de Vida / Hit Points HP)"),
+    (re.compile(r"\b(pm|pontos de mana)\b", re.IGNORECASE), "PM (Pontos de Mana)"),
+    (re.compile(r"\b(nd|nivel de desafio)\b", re.IGNORECASE), "ND (Nível de Desafio / Challenge Rating CR)"),
+    (re.compile(r"\b(pe|pontos de esforco)\b", re.IGNORECASE), "PE (Pontos de Esforço)"),
+]
+
+
+def expand_mechanical_terms(text: str) -> str:
+    expanded = text
+    for pattern, replacement in MECHANICAL_EXPANSIONS:
+        if pattern.search(expanded):
+            expanded = pattern.sub(replacement, expanded, count=1)
+    return expanded
+
+
 def build_retrieval_query(question: str, history: Optional[List[ChatTurn]]) -> str:
-    if not history or len(question.split()) > FOLLOW_UP_MAX_WORDS:
-        return question
+    if not history:
+        return expand_mechanical_terms(question)
+    words = question.split()
+    is_short = len(words) <= FOLLOW_UP_MAX_WORDS
+    has_coreference = COREFERENCE_PATTERN.search(strip_accents(question.lower())) is not None
+    if not is_short and not has_coreference:
+        return expand_mechanical_terms(question)
     last_user_turn = next((turn.text for turn in reversed(history) if turn.role == "user"), "")
-    return f"{last_user_turn} {question}".strip()
+    combined = f"{last_user_turn} {question}".strip() if last_user_turn else question
+    return expand_mechanical_terms(combined)
 
 
 def primary_api_key() -> str:

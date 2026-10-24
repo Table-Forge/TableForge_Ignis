@@ -18,16 +18,16 @@ def _rule(key: str, question_regex: str, source_regex: str) -> SystemRule:
 
 
 SYSTEM_RULES: List[SystemRule] = [
-    _rule("dnd5e", r"\b(d ?& ?d|dnd|dungeons?\s*(&|and|e)\s*dragons?|5e|5\.5e|quinta edicao)\b", r"dnd|d&d|5etools|xanathar|tasha"),
-    _rule("pathfinder", r"\b(pathfinder|pf2e?)\b", r"pathfinder|pf2e"),
+    _rule("dnd5e", r"\b(d ?& ?d|dnd|dungeons?\s*(&|and|e)\s*dragons?|5e|5\.5e|5\.24|one ?dnd|one ?d ?& ?d|quinta edicao|5a edicao|dnd ?2024|d ?& ?d ?2024)\b", r"dnd|d&d|5etools|xanathar|tasha"),
+    _rule("pathfinder", r"\b(pathfinder|pf2e?|pf1|pathfinder 2)\b", r"pathfinder|pf2e"),
     _rule("starfinder", r"\bstarfinder\b", r"starfinder"),
-    _rule("cthulhu", r"cthulhu|\bcoc\b", r"cthulhu|cthullu"),
-    _rule("tormenta", r"\btormenta\b", r"tormenta"),
+    _rule("cthulhu", r"\b(cthulhu|cthullu|coc|coc ?7e?|chamado de cthulhu|call of cthulhu)\b", r"cthulhu|cthullu|chamado"),
+    _rule("tormenta", r"\b(tormenta|tormenta ?20|t20|trpg)\b", r"tormenta|rpgmythos_trpg"),
     _rule("gurps", r"\bgurps\b", r"gurps"),
     _rule("warhammer", r"warhammer|\b40k\b|only war|\bwfrp\b", r"warhammer"),
-    _rule("vampire", r"vampir[oe]|masquerade|mascara|world of darkness|mundo das trevas", r"rpgmythos_vam|vampir"),
-    _rule("werewolf", r"lobisomem|werewolf|apocalypse", r"rpgmythos_lob|lobisomem|werewolf"),
-    _rule("cyberpunk", r"cyberpunk", r"cyberpunk"),
+    _rule("vampire", r"\b(vampir[oe]|masquerade|mascara|world of darkness|mundo das trevas|v5|vtm)\b", r"rpgmythos_vam|vampir"),
+    _rule("werewolf", r"\b(lobisomem|werewolf|apocalypse|apocalipse|wta)\b", r"rpgmythos_lob|lobisomem|werewolf"),
+    _rule("cyberpunk", r"\b(cyberpunk|cyberpunk ?2020|cyberpunk ?red|cpred)\b", r"cyberpunk"),
     _rule("cityofmist", r"city of mist", r"city.of.mist|city-of-mist"),
     _rule("avatar", r"avatar legends|\bavatar\b", r"avatar"),
     _rule("starwars", r"star ?wars", r"star.?wars"),
@@ -41,7 +41,11 @@ SYSTEM_RULES: List[SystemRule] = [
     _rule("warcraft", r"warcraft", r"warcraft"),
     _rule("besm", r"\bbesm\b", r"besm"),
     _rule("rpgquest", r"rpg ?quest", r"rpgquest"),
-    _rule("13thage", r"13th age|13\s*age", r"13th_?age"),
+    _rule("13thage", r"13th age|13\s*age", r"13th_?age|combatrules|characterrules"),
+    _rule("savage", r"\b(savage worlds?|swade)\b", r"savage"),
+    _rule("morkborg", r"\b(mork borg|morkborg)\b", r"mork|borg"),
+    _rule("fabula", r"\b(fabula ultima|fabula)\b", r"fabula"),
+    _rule("fightingfantasy", r"\b(fighting fantasy|aventuras fantasticas)\b", r"fighting fantasy|aventuras fantasticas"),
 ]
 
 
