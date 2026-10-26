@@ -48,6 +48,42 @@ SYSTEM_RULES: List[SystemRule] = [
     _rule("fightingfantasy", r"\b(fighting fantasy|aventuras fantasticas)\b", r"fighting fantasy|aventuras fantasticas"),
 ]
 
+SYSTEM_DISPLAY_NAMES: Dict[str, str] = {
+    "dnd5e": "D&D 5e",
+    "pathfinder": "Pathfinder",
+    "starfinder": "Starfinder",
+    "cthulhu": "Call of Cthulhu",
+    "tormenta": "Tormenta 20",
+    "gurps": "GURPS",
+    "warhammer": "Warhammer",
+    "vampire": "Vampiro: A Máscara",
+    "werewolf": "Lobisomem: O Apocalipse",
+    "cyberpunk": "Cyberpunk",
+    "cityofmist": "City of Mist",
+    "avatar": "Avatar Legends",
+    "starwars": "Star Wars RPG",
+    "witcher": "The Witcher RPG",
+    "fallout": "Fallout RPG",
+    "alien": "Alien RPG",
+    "mutants": "Mutantes & Malfeitores",
+    "blades": "Blades in the Dark",
+    "dungeonworld": "Dungeon World",
+    "lancer": "Lancer",
+    "warcraft": "Warcraft RPG",
+    "besm": "BESM",
+    "rpgquest": "RPGQuest",
+    "13thage": "13th Age",
+    "savage": "Savage Worlds",
+    "morkborg": "Mörk Borg",
+    "fabula": "Fabula Ultima",
+    "fightingfantasy": "Fighting Fantasy",
+}
+
+NEGATION_CLAUSE_PATTERN = re.compile(
+    r"\b(nao\s+e|nao\s+era|nao\s+estou\s+falando|nao\s+to\s+falando|sem\s+ser|alem\s+de|fora|nem|nada\s+de|ao\s+inves\s+de)\b",
+    re.IGNORECASE,
+)
+
 
 def strip_accents(text: str) -> str:
     normalized = unicodedata.normalize("NFKD", text)
@@ -80,12 +116,29 @@ class SystemCatalog:
     def system_count(self) -> int:
         return sum(1 for sources in self._sources_by_system.values() if sources)
 
+    def _is_match_negated(self, text: str, match_start: int) -> bool:
+        prefix = text[:match_start]
+        clause = re.split(r"[,;.\n]|\b(mas\s+tambem|e\s+sim|mas\s+sim|mas|porem|contudo|todavia)\b", prefix)[-1]
+        return NEGATION_CLAUSE_PATTERN.search(clause) is not None
+
     def detect(self, question: str) -> Optional[str]:
         normalized = strip_accents(question.lower())
         for rule in SYSTEM_RULES:
-            if rule.question_pattern.search(normalized):
-                return rule.key
+            for match in rule.question_pattern.finditer(normalized):
+                if not self._is_match_negated(normalized, match.start()):
+                    return rule.key
         return None
+
+    def detect_negated(self, question: str) -> Optional[str]:
+        normalized = strip_accents(question.lower())
+        for rule in SYSTEM_RULES:
+            for match in rule.question_pattern.finditer(normalized):
+                if self._is_match_negated(normalized, match.start()):
+                    return rule.key
+        return None
+
+    def display_name(self, system_key: str) -> str:
+        return SYSTEM_DISPLAY_NAMES.get(system_key, system_key)
 
     def sources_for(self, system_key: str) -> List[str]:
         return self._sources_by_system.get(system_key, [])

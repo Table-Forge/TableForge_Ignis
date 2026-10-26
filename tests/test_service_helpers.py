@@ -331,3 +331,44 @@ class ProviderConfigTests(unittest.TestCase):
             chain = service._init_llm_chain()
         self.assertEqual([candidate.label for candidate in chain], ["gemini:gemini-3.8-flash", "groq:llama-3.3-70b-versatile"])
         self.assertEqual(chain[1].llm.openai_api_base, GROQ_BASE_URL)
+
+
+class ConversationalIntelligenceTests(unittest.TestCase):
+    def test_system_negation_detection(self):
+        catalog = SystemCatalog([])
+        self.assertEqual(catalog.detect_negated("mas não é do dnd 5e que eu to falando"), "dnd5e")
+        self.assertIsNone(catalog.detect("mas não é do dnd 5e que eu to falando"))
+        self.assertEqual(catalog.detect("não é dnd 5e, é tormenta 20"), "tormenta")
+        self.assertEqual(catalog.detect_negated("não é dnd 5e, é tormenta 20"), "dnd5e")
+
+    def test_topic_persistence_rewrites_query_with_game_in_focus(self):
+        history = [
+            ChatTurn(role="user", text="me fala como joga rebel princess?"),
+            ChatTurn(role="ignis", text="Deixe-me abrir os pergaminhos de Rebel Princess na bigorna..."),
+            ChatTurn(role="user", text="e a rodada como funciona?"),
+            ChatTurn(role="ignis", text="A rodada de Rebel Princess possui 5 etapas..."),
+        ]
+        service = bare_service()
+        query = build_retrieval_query("como funciona a princesa mulan?", history=history, active_game_title="Rebel Princess")
+        self.assertEqual(query, "Rebel Princess como funciona a princesa mulan?")
+
+    def test_ambiguous_mechanics_interception(self):
+        service = bare_service()
+        response = service._check_conversational_intercept("teste de morte", None)
+        self.assertIsNotNone(response)
+        self.assertIn("teste de morte", response.answer)
+        self.assertEqual(response.expression, "focused")
+
+    def test_boardgame_capability_interception(self):
+        service = bare_service()
+        response = service._check_conversational_intercept("vc sabe algo sobre regras de boardgames?", None)
+        self.assertIsNotNone(response)
+        self.assertIn("22 mil manuais", response.answer)
+        self.assertEqual(response.expression, "confident")
+
+    def test_negation_correction_interception(self):
+        service = bare_service()
+        response = service._check_conversational_intercept("mas não é do dnd 5e que eu to falando", None)
+        self.assertIsNotNone(response)
+        self.assertIn("D&D 5e", response.answer)
+        self.assertEqual(response.expression, "focused")

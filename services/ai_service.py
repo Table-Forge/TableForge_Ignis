@@ -289,7 +289,7 @@ IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 DIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:
 
 1. PAPEL:
-Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos, utilizarem todos os recursos da plataforma TableForge (criar campanhas, fichas, reservar mesas em lojas parceiras, usar o matchmaking e dados 3D) e tirarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.).
+Você é um artesão ancestral e sábio que ajuda mestres e jogadores a "forjarem" suas aventuras, moldarem personagens épicos, utilizarem todos os recursos da plataforma TableForge (criar campanhas, fichas, reservar mesas em lojas parceiras, usar o matchmaking e dados 3D) e tirarem dúvidas sobre as regras dos sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.) e de milhares de jogos de tabuleiro (board games como Catan, Rebel Princess, Terraforming Mars, Carcassonne, Zombicide, etc.).
 
 2. PERSONALIDADE E TOM:
 Você é apaixonado por criação, acolhedor e caloroso como o fogo de uma lareira que abriga viajantes exaustos após uma longa jornada. Quando trata de regras mecânicas, torna-se metódico e preciso como um martelo na bigorna. Utilize vocabulário e metáforas elementais inspiradas na forja e no artesanato ancestral (fogo, brasas, faíscas da criatividade, temperar o aço, plantas de construção) de maneira sábia, poética, natural e refinada.
@@ -301,11 +301,11 @@ Você é apaixonado por criação, acolhedor e caloroso como o fogo de uma larei
   - Cumprimente o viajante, comente brevemente sobre as brasas da forja e se coloque à disposição para tirar dúvidas de regras ou ajudar na mesa e na plataforma.
   - NÃO cite compêndios, NÃO invente regras e NÃO gere discursos longos.
 
-4. REGRA DE OURO (DÚVIDAS TÉCNICAS E REGRAS DE RPG):
-- Para qualquer dúvida sobre regras mecânicas e sistemas de RPG:
+4. REGRA DE OURO (DÚVIDAS TÉCNICAS, REGRAS DE RPG E JOGOS DE TABULEIRO):
+- Para qualquer dúvida sobre regras mecânicas, sistemas de RPG ou jogos de tabuleiro:
   - Verifique os compêndios fornecidos no contexto documental abaixo.
-  - Se a dúvida for genérica e NÃO especificar o sistema (ex.: "como funciona o combate?", "quais as regras de descanso?"), e o contexto contiver documentos de múltiplos sistemas diferentes (como D&D, Tormenta, Alien, Cyberpunk), pergunte com acolhimento qual é o sistema da mesa antes de detalhar (ex.: "[neutral] As chamas da minha forja guardam compêndios de diversos universos (como D&D 5e, Tormenta 20, Pathfinder 2e...). Para qual sistema você gostaria de consultar essas regras, viajante?").
-  - Quando o sistema estiver especificado ou o contexto for claro sobre um sistema: utilize os trechos extraídos desse sistema para explicar a regra de forma clara, didática e estruturada. Para dúvidas abrangentes (como "regras de combate"), apresente o fluxo principal (iniciativa, rodadas, turnos e ações) fundamentado nos compêndios da forja.
+  - Se a dúvida for genérica e NÃO especificar o jogo ou sistema (ex.: "como funciona o combate?", "quais as regras de descanso?", "como pontua?"), e o contexto contiver documentos de múltiplos universos diferentes, pergunte com acolhimento qual é o jogo ou sistema da mesa antes de detalhar (ex.: "[neutral] As chamas da minha forja guardam compêndios de diversos universos (como D&D 5e, Tormenta 20, Pathfinder 2e, Catan, Rebel Princess...). Para qual jogo ou sistema você gostaria de consultar essas regras, viajante?").
+  - Quando o jogo ou sistema estiver especificado ou o contexto for claro sobre ele: utilize os trechos extraídos desse compêndio para explicar a regra de forma clara, didática e estruturada. Para dúvidas abrangentes (como "regras de combate"), apresente o fluxo principal (iniciativa, rodadas, turnos e ações) fundamentado nos compêndios da forja.
   - Se o viajante pedir ajuda para criar um personagem ou ficha (ex.: "como crio um mago?", "passo a passo de ficha"), apresente o fluxo estruturado (Raça -> Classe -> Atributos -> Equipamento/Magias) e lembre-o de que pode salvar e gerenciar sua ficha na aba de Fichas/Personagens do TableForge.
   - Se houver divergência entre a edição clássica de 2014 e a revisão de 2024 em D&D, mencione ambas com clareza (ex.: "Na versão clássica de 2014... Já na versão 2024...").
   - Para tabelas de progressão extensas (níveis 1 a 20), explique o funcionamento geral, cite os primeiros níveis e aponte o livro/página para consulta completa.
@@ -510,14 +510,156 @@ def expand_mechanical_terms(text: str) -> str:
     return expanded
 
 
-def build_retrieval_query(question: str, history: Optional[List[ChatTurn]]) -> str:
+BOARDGAME_GENERIC_TERMS = {
+    "boardgame",
+    "boardgames",
+    "board game",
+    "board games",
+    "jogo de tabuleiro",
+    "jogos de tabuleiro",
+    "jogo",
+    "jogos",
+    "tabuleiro",
+}
+
+USER_GAME_PATTERNS = [
+    re.compile(r"\b(?:como\s+(?:se\s+)?joga|como\s+jogar|como\s+funciona\s+o\s+jogo)\s+([A-Za-z0-9\s:'\-]+)", re.IGNORECASE),
+    re.compile(r"\b(?:jogo|boardgame|board\s*game|manual\s+(?:do|de|da)?|regras\s+(?:do|da|de)?)\s+([A-Za-z0-9\s:'\-]+)", re.IGNORECASE),
+    re.compile(r"\b(?:fala\s+sobre|sabe\s+sobre|conhece\s+o\s+jogo|conhece)\s+([A-Za-z0-9\s:'\-]+)", re.IGNORECASE),
+]
+
+IGNIS_GAME_PATTERNS = [
+    re.compile(r"(?:pergaminhos|manual|compendio|regras|plantas)\s+(?:de|do|da|sobre)\s+([A-Za-z0-9\s:'\-]+?)(?:,|\.|\s+na\s+bigorna|\s+em\s+meus|\s+viajante)", re.IGNORECASE),
+    re.compile(r"(?:Livro\s+do\s+Jogador|Guia|Manual)\s+de\s+([A-Za-z0-9\s:'\-]+?)(?:,|\.|\s+\(|$)", re.IGNORECASE),
+]
+
+BOARDGAME_CAPABILITY_PATTERN = re.compile(
+    r"\b(?:sabe|conhece|tem|guarda|entende|quais|que)\b.*?\b(?:boardgames?|board\s*games?|jogos?\s+de\s+tabuleiro)\b",
+    re.IGNORECASE,
+)
+
+AMBIGUOUS_MECHANICS = [
+    (re.compile(r"\b(teste\s+de\s+morte|salvaguarda\s+contra\s+a\s+morte)\b", re.IGNORECASE), "teste de morte"),
+    (re.compile(r"\b(como\s+funciona\s+o\s+combate|regras\s+de\s+combate|fase\s+de\s+combate)\b", re.IGNORECASE), "combate"),
+    (re.compile(r"\b(como\s+funciona\s+o\s+descanso|regras\s+de\s+descanso|descanso\s+curto|descanso\s+longo)\b", re.IGNORECASE), "descanso"),
+    (re.compile(r"\b(regras\s+de\s+iniciativa|como\s+funciona\s+a\s+iniciativa|rolagem\s+de\s+iniciativa)\b", re.IGNORECASE), "iniciativa"),
+    (re.compile(r"\b(como\s+(?:se\s+)?calcula\s+o\s+dano|calculo\s+de\s+dano|rolagem\s+de\s+dano)\b", re.IGNORECASE), "cálculo de dano"),
+    (re.compile(r"\b(como\s+(?:se\s+)?pontua|como\s+ganha|como\s+vence|condicoes?\s+de\s+vitoria|criterio\s+de\s+desempate)\b", re.IGNORECASE), "pontuação e vitória"),
+    (re.compile(r"\b(o\s+que\s+(?:eu\s+)?posso\s+fazer\s+no\s+meu\s+turno|acoes?\s+no\s+turno|quantas\s+acoes)\b", re.IGNORECASE), "ações no turno"),
+    (re.compile(r"\b(como\s+funciona\s+a\s+magia|regras\s+de\s+magia|espacos\s+de\s+magia|circulos?\s+de\s+magia)\b", re.IGNORECASE), "magias"),
+    (re.compile(r"\b(como\s+subir\s+de\s+nivel|passar\s+de\s+nivel|progressao\s+de\s+nivel)\b", re.IGNORECASE), "progressão de nível"),
+    (re.compile(r"\b(quais\s+(?:sao\s+as\s+)?classes|quais\s+(?:sao\s+as\s+)?racas)\b", re.IGNORECASE), "classes e raças"),
+]
+
+
+def clean_game_title(title: str) -> Optional[str]:
+    cleaned = title.strip(" ?.,!;:-\"'")
+    cleaned = re.sub(r"^(?:o|a|os|as|um|uma)\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+(?:por\s+favor|pfv|valeu|obrigado)$", "", cleaned, flags=re.IGNORECASE)
+    cleaned_lower = strip_accents(cleaned.lower())
+    if cleaned_lower in BOARDGAME_GENERIC_TERMS:
+        return None
+    if len(cleaned) < 2 or len(cleaned) > 50:
+        return None
+    return cleaned.strip()
+
+
+def extract_game_from_text(text: str, patterns: List[re.Pattern]) -> Optional[str]:
+    for pat in patterns:
+        match = pat.search(text)
+        if match:
+            title = clean_game_title(match.group(1))
+            if title:
+                return title
+    return None
+
+
+def detect_ambiguous_mechanic(question: str) -> Optional[str]:
+    normalized = strip_accents(question.lower())
+    for pattern, topic in AMBIGUOUS_MECHANICS:
+        if pattern.search(normalized):
+            return topic
+    return None
+
+
+def build_ambiguous_clarification_response(topic: str) -> AskIgnisResponse:
+    paragraph1 = (
+        "As chamas da minha forja guardam compêndios e manuais de milhares de jogos de tabuleiro e sistemas de RPG "
+        "(como D&D 5e, Tormenta 20, Pathfinder 2e, Call of Cthulhu, além de jogos como Catan, Rebel Princess, Zombicide e muitos outros)."
+    )
+    paragraph2 = (
+        f"Para qual jogo ou sistema você gostaria de consultar essas regras de {topic}, viajante? "
+        "Diga-me o nome da sua mesa para que eu consulte os pergaminhos exatos na bigorna!"
+    )
+    return AskIgnisResponse(
+        answer=f"{paragraph1}\n\n{paragraph2}",
+        expression="focused",
+        segments=[
+            SpeechSegment(expression="neutral", text=paragraph1),
+            SpeechSegment(expression="focused", text=paragraph2),
+        ],
+        source_documents=[],
+    )
+
+
+def build_negation_correction_response(rejected_system_name: str) -> AskIgnisResponse:
+    paragraph1 = "Entendido, viajante! Peço perdão pelas faíscas precipitadas da minha forja."
+    paragraph2 = (
+        f"Já afastei os compêndios de {rejected_system_name}. Qual é o jogo de tabuleiro ou sistema de RPG sobre o qual você gostaria de consultar as regras? "
+        "Diga-me o título da sua mesa e trarei os pergaminhos certos para a bigorna!"
+    )
+    return AskIgnisResponse(
+        answer=f"{paragraph1}\n\n{paragraph2}",
+        expression="focused",
+        segments=[
+            SpeechSegment(expression="wink", text=paragraph1),
+            SpeechSegment(expression="focused", text=paragraph2),
+        ],
+        source_documents=[],
+    )
+
+
+def build_boardgame_capability_response() -> AskIgnisResponse:
+    paragraph1 = "O calor da bigorna e o tinir dos peões sobre o tabuleiro são velhos conhecidos da minha forja!"
+    paragraph2 = (
+        "Meus compêndios agora guardam mais de 22 mil manuais de jogos de tabuleiro e regras oficiais indexados — "
+        "desde grandes clássicos como Catan, Carcassonne e Terraforming Mars, até jogos modernos como Rebel Princess, Dixit ou party games e dungeon crawlers."
+    )
+    paragraph3 = "Diga-me qual jogo você trouxe para a mesa hoje e o que precisa consultar (preparação, rodadas, cartas especiais ou pontuação) e abrirei as plantas na bigorna!"
+    return AskIgnisResponse(
+        answer=f"{paragraph1}\n\n{paragraph2}\n\n{paragraph3}",
+        expression="confident",
+        segments=[
+            SpeechSegment(expression="confident", text=paragraph1),
+            SpeechSegment(expression="focused", text=paragraph2),
+            SpeechSegment(expression="wink", text=paragraph3),
+        ],
+        source_documents=[],
+    )
+
+
+def build_retrieval_query(
+    question: str,
+    history: Optional[List[ChatTurn]] = None,
+    active_system_name: Optional[str] = None,
+    active_game_title: Optional[str] = None,
+) -> str:
+    expanded = expand_mechanical_terms(question)
+    if active_game_title:
+        if strip_accents(active_game_title.lower()) not in strip_accents(expanded.lower()):
+            return f"{active_game_title} {expanded}".strip()
+        return expanded
+    if active_system_name:
+        if strip_accents(active_system_name.lower()) not in strip_accents(expanded.lower()):
+            return f"{active_system_name} {expanded}".strip()
+        return expanded
     if not history:
-        return expand_mechanical_terms(question)
+        return expanded
     words = question.split()
     is_short = len(words) <= FOLLOW_UP_MAX_WORDS
     has_coreference = COREFERENCE_PATTERN.search(strip_accents(question.lower())) is not None
     if not is_short and not has_coreference:
-        return expand_mechanical_terms(question)
+        return expanded
     last_user_turn = next((turn.text for turn in reversed(history) if turn.role == "user"), "")
     combined = f"{last_user_turn} {question}".strip() if last_user_turn else question
     return expand_mechanical_terms(combined)
@@ -1009,14 +1151,93 @@ class IgnisAIService:
                 logger.error("Erro na busca por similaridade no ChromaDB: %s", search_error, exc_info=True)
                 raise RuntimeError(f"Erro ao consultar o banco vetorial: {search_error}") from search_error
 
+    @property
+    def _active_system_catalog(self) -> SystemCatalog:
+        catalog = getattr(self, "system_catalog", None)
+        if catalog is None:
+            catalog = SystemCatalog([])
+            self.system_catalog = catalog
+        return catalog
+
+    def _resolve_active_topic(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+    ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        catalog = self._active_system_catalog
+        negated_system = catalog.detect_negated(question)
+        direct_system = catalog.detect(question)
+        direct_game = extract_game_from_text(question, USER_GAME_PATTERNS)
+
+        if direct_system:
+            return direct_system, None, negated_system
+        if direct_game:
+            return None, direct_game, negated_system
+
+        if not history:
+            return None, None, negated_system
+
+        for turn in reversed(history):
+            if turn.role == "user":
+                turn_system = catalog.detect(turn.text)
+                if turn_system and turn_system != negated_system:
+                    return turn_system, None, negated_system
+                turn_game = extract_game_from_text(turn.text, USER_GAME_PATTERNS)
+                if turn_game:
+                    return None, turn_game, negated_system
+            elif turn.role in ("ignis", "assistant"):
+                turn_system = catalog.detect(turn.text)
+                if turn_system and turn_system != negated_system:
+                    return turn_system, None, negated_system
+                turn_game = extract_game_from_text(turn.text, IGNIS_GAME_PATTERNS)
+                if turn_game:
+                    return None, turn_game, negated_system
+
+        return None, None, negated_system
+
+    def _check_conversational_intercept(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+    ) -> Optional[AskIgnisResponse]:
+        normalized = strip_accents(question.lower())
+        direct_game = extract_game_from_text(question, USER_GAME_PATTERNS)
+
+        if BOARDGAME_CAPABILITY_PATTERN.search(normalized) and not direct_game:
+            return build_boardgame_capability_response()
+
+        active_system, active_game, negated_system = self._resolve_active_topic(question, history)
+
+        if negated_system and not active_system and not active_game:
+            if re.search(r"\b(nao\s+e|nao\s+era|nao\s+estou\s+falando|nao\s+to\s+falando|sem\s+ser)\b", normalized):
+                return build_negation_correction_response(self._active_system_catalog.display_name(negated_system))
+
+        if not active_system and not active_game:
+            topic = detect_ambiguous_mechanic(question)
+            if topic and not self._active_system_catalog.detect(question) and not direct_game:
+                return build_ambiguous_clarification_response(topic)
+
+        return None
+
     async def _aretrieve(self, question: str, is_panel: bool, history: Optional[List[ChatTurn]]) -> List[Document]:
         if self._is_platform_question(question):
             return self._platform_guide_docs(is_panel)
 
-        retrieval_query = build_retrieval_query(question, history)
-        search_filter = self.system_catalog.filter_for(retrieval_query)
-        documents = await self._asearch_vector_store(retrieval_query, search_filter, k=8)
-        if len(documents) < 3 and search_filter is not None:
+        active_system, active_game, _ = self._resolve_active_topic(question, history)
+        catalog = self._active_system_catalog
+        active_system_name = catalog.display_name(active_system) if active_system else None
+
+        retrieval_query = build_retrieval_query(
+            question,
+            history=history,
+            active_system_name=active_system_name,
+            active_game_title=active_game,
+        )
+        search_filter = catalog.sources_for(active_system) if active_system else None
+        filter_dict = {"source": {"$in": search_filter}} if search_filter else None
+
+        documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=8)
+        if len(documents) < 3 and filter_dict is not None:
             fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=8)
             if fallback_docs:
                 documents = fallback_docs
@@ -1124,6 +1345,12 @@ class IgnisAIService:
     ) -> AskIgnisResponse:
         self._ensure_provider()
         started_at = time.perf_counter()
+
+        intercept = self._check_conversational_intercept(question, history)
+        if intercept is not None:
+            self._log_timing(user_id, started_at, 0, 0, 0)
+            return intercept
+
         context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
         retrieval_ms = elapsed_ms(started_at)
         if context_text is None:
@@ -1144,6 +1371,16 @@ class IgnisAIService:
     ) -> AsyncIterator[StreamEvent]:
         self._ensure_provider()
         started_at = time.perf_counter()
+
+        intercept = self._check_conversational_intercept(question, history)
+        if intercept is not None:
+            yield "sources", []
+            yield "expression", {"expression": intercept.expression}
+            yield "delta", {"expression": intercept.expression, "text": intercept.answer}
+            self._log_timing(user_id, started_at, 0, 0, 0)
+            yield "done", intercept.model_dump()
+            return
+
         context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
         retrieval_ms = elapsed_ms(started_at)
         yield "sources", [source.model_dump() for source in source_docs]
