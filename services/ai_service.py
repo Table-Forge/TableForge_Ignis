@@ -1236,9 +1236,9 @@ class IgnisAIService:
         search_filter = catalog.sources_for(active_system) if active_system else None
         filter_dict = {"source": {"$in": search_filter}} if search_filter else None
 
-        documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=8)
+        documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=16)
         if len(documents) < 3 and filter_dict is not None:
-            fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=8)
+            fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=16)
             if fallback_docs:
                 documents = fallback_docs
         if len(documents) < 3 and self.enable_web_search:
