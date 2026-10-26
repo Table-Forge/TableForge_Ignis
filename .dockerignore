@@ -15,3 +15,5 @@ firebase-service-account.json
 *firebase-adminsdk*.json
 *tableforgeprod-*.json
 tests/
+chroma_db/
+ludopedia_regras.json

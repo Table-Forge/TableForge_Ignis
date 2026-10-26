@@ -28,4 +28,4 @@ RUN mkdir -p docs chroma_db
 
 EXPOSE 8080
 
-CMD ["sh", "-c", "if [ ! -f /app/chroma_db/chroma.sqlite3 ]; then if [ -f /mnt/chroma_bucket/chroma_db/chroma.sqlite3 ]; then cp -r /mnt/chroma_bucket/chroma_db/* /app/chroma_db/; elif [ -f /mnt/chroma_bucket/chroma.sqlite3 ]; then cp -r /mnt/chroma_bucket/* /app/chroma_db/; fi; fi && exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080} --workers ${UVICORN_WORKERS:-1} --timeout-keep-alive 75 --timeout-graceful-shutdown 30"]
+CMD ["sh", "-c", "if [ ! -f /app/chroma_db/chroma.sqlite3 ]; then echo 'Sincronizando ChromaDB do bucket...'; if [ -f /mnt/chroma_bucket/chroma_db/chroma.sqlite3 ]; then cp -r /mnt/chroma_bucket/chroma_db/* /app/chroma_db/; elif [ -f /mnt/chroma_bucket/chroma.sqlite3 ]; then cp -r /mnt/chroma_bucket/* /app/chroma_db/; fi; echo 'ChromaDB pronto!'; fi && exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080} --workers ${UVICORN_WORKERS:-1} --timeout-keep-alive 75 --timeout-graceful-shutdown 30"]

@@ -22,12 +22,6 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Download ChromaDB snapshot to bake into the image
-        run: |
-          gcloud storage cp -r gs://tableforgeprod.firebasestorage.app/chroma_db . --project tableforgeprod
-          test -f chroma_db/chroma.sqlite3
-          du -sh chroma_db
-
       - name: Build and Deploy to Cloud Run
         env:
           IGNIS_API_KEY: ${{ secrets.IGNIS_API_KEY }}
@@ -41,11 +35,11 @@ jobs:
             --platform managed \
             --execution-environment gen2 \
             --allow-unauthenticated \
-            --memory 4Gi \
-            --cpu 2 \
+            --memory 16Gi \
+            --cpu 4 \
             --cpu-boost \
             --concurrency 8 \
-            --timeout 120 \
+            --timeout 300 \
             --min-instances 1 \
             --add-volume name=chroma-storage,type=cloud-storage,bucket=tableforgeprod.firebasestorage.app,readonly=true \
             --add-volume-mount volume=chroma-storage,mount-path=/mnt/chroma_bucket \

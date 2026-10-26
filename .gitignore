@@ -7,6 +7,7 @@ env/
 venv/
 chroma_db/
 docs/*.pdf
+ludopedia_regras.json
 .DS_Store
 firebase-service-account.json
 *firebase-adminsdk*.json
