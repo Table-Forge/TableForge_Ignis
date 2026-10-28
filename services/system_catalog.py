@@ -1,3 +1,4 @@
+from difflib import SequenceMatcher
 import re
 import sqlite3
 import unicodedata
@@ -18,14 +19,15 @@ def _rule(key: str, question_regex: str, source_regex: str) -> SystemRule:
 
 
 SYSTEM_RULES: List[SystemRule] = [
-    _rule("dnd5e", r"\b(d ?& ?d|dnd|dungeons?\s*(&|and|e)\s*dragons?|5e|5\.5e|5\.24|one ?dnd|one ?d ?& ?d|quinta edicao|5a edicao|dnd ?2024|d ?& ?d ?2024)\b", r"dnd|d&d|5etools|xanathar|tasha"),
+    _rule("dnd5e", r"\b(d ?& ?d|dnd|dungeons?\s*(&|and|e)\s*dragons?|5e|5\.5e|5\.24|one ?dnd|one ?d ?& ?d|quinta edicao|5a edicao|dnd ?2024|d ?& ?d ?2024)\b", r"dnd|d&d|5etools|xanathar|tasha|open5e"),
+    _rule("dnd4e", r"\b(d ?& ?d ?4e|dnd ?4e|4e|quarta edicao|forgotten realms)\b", r"dd-4e"),
     _rule("pathfinder", r"\b(pathfinder|pf2e?|pf1|pathfinder 2)\b", r"pathfinder|pf2e"),
     _rule("starfinder", r"\bstarfinder\b", r"starfinder"),
     _rule("cthulhu", r"\b(cthulhu|cthullu|coc|coc ?7e?|chamado de cthulhu|call of cthulhu)\b", r"cthulhu|cthullu|chamado"),
     _rule("tormenta", r"\b(tormenta|tormenta ?20|t20|trpg)\b", r"tormenta|rpgmythos_trpg"),
     _rule("gurps", r"\bgurps\b", r"gurps"),
     _rule("warhammer", r"warhammer|\b40k\b|only war|\bwfrp\b", r"warhammer"),
-    _rule("vampire", r"\b(vampir[oe]|masquerade|mascara|world of darkness|mundo das trevas|v5|vtm)\b", r"rpgmythos_vam|vampir"),
+    _rule("vampire", r"\b(vampir[oe]|masquerade|mascara|world of darkness|mundo das trevas|v5|vtm)\b", r"rpgmythos_vam|rpgmythos_tmda|vampir"),
     _rule("werewolf", r"\b(lobisomem|werewolf|apocalypse|apocalipse|wta)\b", r"rpgmythos_lob|lobisomem|werewolf"),
     _rule("cyberpunk", r"\b(cyberpunk|cyberpunk ?2020|cyberpunk ?red|cpred)\b", r"cyberpunk"),
     _rule("cityofmist", r"city of mist", r"city.of.mist|city-of-mist"),
@@ -46,7 +48,44 @@ SYSTEM_RULES: List[SystemRule] = [
     _rule("morkborg", r"\b(mork borg|morkborg)\b", r"mork|borg"),
     _rule("fabula", r"\b(fabula ultima|fabula)\b", r"fabula"),
     _rule("fightingfantasy", r"\b(fighting fantasy|aventuras fantasticas)\b", r"fighting fantasy|aventuras fantasticas"),
+    _rule("fate", r"\b(fate|fate core|fate acelerado|fate accelerated)\b", r"fate.core|fate-srd"),
+    _rule("cairn", r"\bcairn\b", r"cairnrpg"),
+    _rule("mouseguard", r"\bmouse ?guard\b", r"mouse.?guard"),
+    _rule("kidsonbikes", r"\b(kids on bikes|kids on brooms)\b", r"kids.on.b"),
+    _rule("horadeaventura", r"\b(hora de aventura|adventure time)\b", r"hora-de-aventura"),
 ]
+
+FUZZY_ALIASES: Dict[str, List[str]] = {
+    "dnd5e": ["dungeons and dragons", "dungeons dragons"],
+    "pathfinder": ["pathfinder"],
+    "starfinder": ["starfinder"],
+    "cthulhu": ["cthulhu", "chamado de cthulhu", "call of cthulhu"],
+    "tormenta": ["tormenta"],
+    "warhammer": ["warhammer"],
+    "vampire": ["vampiro", "masquerade"],
+    "werewolf": ["lobisomem", "werewolf"],
+    "cyberpunk": ["cyberpunk"],
+    "cityofmist": ["city of mist"],
+    "avatar": ["avatar legends"],
+    "starwars": ["star wars"],
+    "witcher": ["witcher"],
+    "fallout": ["fallout"],
+    "mutants": ["mutantes", "malfeitores"],
+    "blades": ["blades in the dark"],
+    "dungeonworld": ["dungeon world"],
+    "warcraft": ["warcraft"],
+    "rpgquest": ["rpgquest", "rpg quest"],
+    "13thage": ["13th age"],
+    "savage": ["savage worlds"],
+    "morkborg": ["mork borg"],
+    "fabula": ["fabula ultima"],
+    "fightingfantasy": ["fighting fantasy", "aventuras fantasticas"],
+    "mouseguard": ["mouse guard"],
+    "kidsonbikes": ["kids on bikes"],
+    "horadeaventura": ["hora de aventura"],
+}
+
+FUZZY_MIN_RATIO = 0.8
 
 SYSTEM_DISPLAY_NAMES: Dict[str, str] = {
     "dnd5e": "D&D 5e",
@@ -77,10 +116,16 @@ SYSTEM_DISPLAY_NAMES: Dict[str, str] = {
     "morkborg": "Mörk Borg",
     "fabula": "Fabula Ultima",
     "fightingfantasy": "Fighting Fantasy",
+    "dnd4e": "D&D 4e",
+    "fate": "Fate",
+    "cairn": "Cairn",
+    "mouseguard": "Mouse Guard",
+    "kidsonbikes": "Kids on Bikes",
+    "horadeaventura": "Hora de Aventura RPG",
 }
 
 NEGATION_CLAUSE_PATTERN = re.compile(
-    r"\b(nao\s+e|nao\s+era|nao\s+estou\s+falando|nao\s+to\s+falando|sem\s+ser|alem\s+de|fora|nem|nada\s+de|ao\s+inves\s+de)\b",
+    r"\b(nao\s+e|nao\s+era|nao\s+seria|nao\s+estou\s+falando|nao\s+to\s+falando|sem\s+ser|alem\s+de|fora|nem|nada\s+de|ao\s+inves\s+de)\b",
     re.IGNORECASE,
 )
 
@@ -127,7 +172,27 @@ class SystemCatalog:
             for match in rule.question_pattern.finditer(normalized):
                 if not self._is_match_negated(normalized, match.start()):
                     return rule.key
+        return self._detect_fuzzy(normalized)
+
+    def _detect_fuzzy(self, normalized: str) -> Optional[str]:
+        words = [(match.group(0), match.start()) for match in re.finditer(r"[a-z0-9&]+", normalized)]
+        for system_key, aliases in FUZZY_ALIASES.items():
+            for alias in aliases:
+                size = len(alias.split())
+                for index in range(len(words) - size + 1):
+                    window = words[index:index + size]
+                    candidate = " ".join(word for word, _ in window)
+                    if abs(len(candidate) - len(alias)) > 1:
+                        continue
+                    if SequenceMatcher(None, candidate, alias).ratio() >= FUZZY_MIN_RATIO and not self._is_match_negated(normalized, window[0][1]):
+                        return system_key
         return None
+
+    def system_keys(self) -> List[str]:
+        return [rule.key for rule in SYSTEM_RULES if self._sources_by_system.get(rule.key)]
+
+    def available_systems(self) -> List[str]:
+        return [SYSTEM_DISPLAY_NAMES.get(rule.key, rule.key) for rule in SYSTEM_RULES if self._sources_by_system.get(rule.key)]
 
     def detect_negated(self, question: str) -> Optional[str]:
         normalized = strip_accents(question.lower())

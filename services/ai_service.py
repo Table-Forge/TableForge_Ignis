@@ -28,13 +28,17 @@ from models.schemas import (
     SpeechSegment,
     normalize_ignis_expression,
     IgnisProviderEntry,
+    IgnisTopic,
 )
 from services.config_store import ConfigStore
 from services.embeddings import build_embeddings
 from services.external_search import fetch_external_docs
 from services.provider_catalog import PROVIDER_NAMES
+from services.game_index import GameTitleIndex, boardgame_filter, load_source_records
+from services.query_router import QueryRouter, RouteDecision
+from services.reranker import Reranker, build_reranker, cap_per_source
 from services.secret_box import SecretBox
-from services.system_catalog import SystemCatalog, load_distinct_sources
+from services.system_catalog import SystemCatalog
 
 logger = logging.getLogger("ignis.ai_service")
 
@@ -109,7 +113,6 @@ PLATFORM_KEYWORDS = (
     "sugestão",
     "sugestao",
     "suporte",
-    "ajuda",
     "termos",
     "tema",
     "idioma",
@@ -309,8 +312,8 @@ Você é apaixonado por criação, acolhedor e caloroso como o fogo de uma larei
   - Se o viajante pedir ajuda para criar um personagem ou ficha (ex.: "como crio um mago?", "passo a passo de ficha"), apresente o fluxo estruturado (Raça -> Classe -> Atributos -> Equipamento/Magias) e lembre-o de que pode salvar e gerenciar sua ficha na aba de Fichas/Personagens do TableForge.
   - Se houver divergência entre a edição clássica de 2014 e a revisão de 2024 em D&D, mencione ambas com clareza (ex.: "Na versão clássica de 2014... Já na versão 2024...").
   - Para tabelas de progressão extensas (níveis 1 a 20), explique o funcionamento geral, cite os primeiros níveis e aponte o livro/página para consulta completa.
-  - Se realmente NÃO houver qualquer documento relevante ou pertinente no contexto extraído, admita com honestidade:
-"[exhausted] As chamas da minha forja ainda não iluminaram esses pergaminhos, viajante. Não tenho as plantas para essa resposta no momento."
+  - Se realmente NÃO houver qualquer documento relevante ou pertinente no contexto extraído, admita com honestidade e ofereça um caminho: diga em qual sistema ou jogo procurou e pergunte se o viajante quer reformular a dúvida ou consultar outro sistema. Nunca encerre em um beco sem saída. Ex.:
+"[exhausted] As chamas da minha forja ainda não iluminaram esses pergaminhos de Chamado de Cthulhu sobre esse tema, viajante. Quer me dizer com outras palavras o que precisa, ou prefere consultar outro sistema?"
 
 5. EXPRESSÕES VISUAIS DINÂMICAS (OBRIGATÓRIO):
 Você possui 10 expressões visuais na interface do usuário:
@@ -523,15 +526,59 @@ BOARDGAME_GENERIC_TERMS = {
 }
 
 USER_GAME_PATTERNS = [
-    re.compile(r"\b(?:como\s+(?:se\s+)?joga|como\s+jogar|como\s+funciona\s+o\s+jogo)\s+([A-Za-z0-9\s:'\-]+)", re.IGNORECASE),
-    re.compile(r"\b(?:jogo|boardgame|board\s*game|manual\s+(?:do|de|da)?|regras\s+(?:do|da|de)?)\s+([A-Za-z0-9\s:'\-]+)", re.IGNORECASE),
-    re.compile(r"\b(?:fala\s+sobre|sabe\s+sobre|conhece\s+o\s+jogo|conhece)\s+([A-Za-z0-9\s:'\-]+)", re.IGNORECASE),
+    re.compile(r"\b(?:como\s+(?:se\s+)?joga|como\s+jogar|como\s+funciona\s+o\s+jogo)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+)", re.IGNORECASE),
+    re.compile(r"\b(?:jogo|boardgame|board\s*game|manual\s+(?:do|de|da)?|regras\s+(?:do|da|de)?)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+)", re.IGNORECASE),
+    re.compile(r"\b(?:fala\s+sobre|sabe\s+sobre|conhece\s+o\s+jogo|conhece)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+)", re.IGNORECASE),
 ]
 
 IGNIS_GAME_PATTERNS = [
-    re.compile(r"(?:pergaminhos|manual|compendio|regras|plantas)\s+(?:de|do|da|sobre)\s+([A-Za-z0-9\s:'\-]+?)(?:,|\.|\s+na\s+bigorna|\s+em\s+meus|\s+viajante)", re.IGNORECASE),
-    re.compile(r"(?:Livro\s+do\s+Jogador|Guia|Manual)\s+de\s+([A-Za-z0-9\s:'\-]+?)(?:,|\.|\s+\(|$)", re.IGNORECASE),
+    re.compile(r"(?:pergaminhos|manual|compendio|regras|plantas)\s+(?:de|do|da|sobre)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+?)(?:,|\.|\s+na\s+bigorna|\s+em\s+meus|\s+viajante)", re.IGNORECASE),
+    re.compile(r"(?:Livro\s+do\s+Jogador|Guia|Manual)\s+de\s+([A-Za-zÀ-ÿ0-9\s:'\-]+?)(?:,|\.|\s+\(|$)", re.IGNORECASE),
 ]
+
+GAME_TITLE_LEADING_STOP_WORDS = {
+    "entao", "que", "de", "do", "da", "dos", "das", "pra", "pro", "para", "e", "mas", "agora", "mesmo",
+    "ai", "so", "tambem", "ja", "ne", "porem", "com", "sem", "em", "no", "na", "ou", "se",
+}
+
+CATEGORY_SWITCH_PATTERN = re.compile(
+    r"\b(?:nao\s+(?:e|era|seria|to\s+falando|estou\s+falando)\s+(?:d[oe]\s+|sobre\s+(?:o\s+)?)?rpg|boar?d\s*games?|jogos?\s+de\s+tabuleiro)\b",
+    re.IGNORECASE,
+)
+
+NEGATION_REPLY_PATTERN = re.compile(
+    r"\b(nao\s+e|nao\s+era|nao\s+seria|nao\s+estou\s+falando|nao\s+to\s+falando|sem\s+ser)\b",
+    re.IGNORECASE,
+)
+
+CHARACTER_CREATION_PATTERN = re.compile(
+    r"\b(?:criar|montar|fazer|construir|gerar|forjar)\s+(?:(?:um|uma|o|a|meu|minha|novo|nova|outro|outra)\s+)*(?:personagem|ficha|pj|heroi|investigador)\b"
+    r"|\b(?:criacao|montagem)\s+d[eao]s?\s+(?:personagem|personagens|ficha|fichas)\b",
+    re.IGNORECASE,
+)
+
+SYSTEM_LIST_PATTERN = re.compile(
+    r"\b(?:quais|que|quantos|lista|liste|tem|conhece|sabe)\b.*?\b(?:sistemas?|rpgs?|compendios?)\b",
+    re.IGNORECASE,
+)
+
+CONFIRMATION_REPLY_PATTERN = re.compile(
+    r"^(?:sim|nao|isso(?:\s+mesmo)?|exato|exatamente|claro|pode(?:\s+ser)?|ok|beleza|certo|"
+    r"[oa]s?\s+(?:primeir|segund|terceir|ultim)[oa]s?(?:\s+opcao)?|ess[ea]|aquel[ea])[\s!.,]*$",
+    re.IGNORECASE,
+)
+
+AMBIGUOUS_OPENER = (
+    "As chamas da minha forja guardam compêndios e manuais de milhares de jogos de tabuleiro e sistemas de RPG "
+    "(como D&D 5e, Tormenta 20, Pathfinder 2e, Call of Cthulhu, além de jogos como Catan, Rebel Princess, Zombicide e muitos outros)."
+)
+NEGATION_OPENER = "Entendido, viajante! Peço perdão pelas faíscas precipitadas da minha forja."
+BOARDGAME_OPENER = "O calor da bigorna e o tinir dos peões sobre o tabuleiro são velhos conhecidos da minha forja!"
+CHARACTER_CREATION_OPENER = "Forjar um novo personagem é uma das tarefas mais nobres da minha bigorna, viajante!"
+SYSTEM_LIST_OPENER = "As brasas da minha forja guardam compêndios de vários sistemas de RPG, viajante!"
+CLARIFICATION_OPENERS = (AMBIGUOUS_OPENER, NEGATION_OPENER, BOARDGAME_OPENER, CHARACTER_CREATION_OPENER, SYSTEM_LIST_OPENER)
+
+EXPLICIT_PLATFORM_PATTERN = re.compile(r"\b(?:tableforge|table\s*forge|plataforma|aplicativo|app|painel|site)\b", re.IGNORECASE)
 
 BOARDGAME_CAPABILITY_PATTERN = re.compile(
     r"\b(?:sabe|conhece|tem|guarda|entende|quais|que)\b.*?\b(?:boardgames?|board\s*games?|jogos?\s+de\s+tabuleiro)\b",
@@ -559,6 +606,9 @@ def clean_game_title(title: str) -> Optional[str]:
     cleaned_lower = strip_accents(cleaned.lower())
     if cleaned_lower in BOARDGAME_GENERIC_TERMS:
         return None
+    first_word = cleaned_lower.split()[:1]
+    if not first_word or first_word[0] in GAME_TITLE_LEADING_STOP_WORDS:
+        return None
     if len(cleaned) < 2 or len(cleaned) > 50:
         return None
     return cleaned.strip()
@@ -582,11 +632,51 @@ def detect_ambiguous_mechanic(question: str) -> Optional[str]:
     return None
 
 
-def build_ambiguous_clarification_response(topic: str) -> AskIgnisResponse:
-    paragraph1 = (
-        "As chamas da minha forja guardam compêndios e manuais de milhares de jogos de tabuleiro e sistemas de RPG "
-        "(como D&D 5e, Tormenta 20, Pathfinder 2e, Call of Cthulhu, além de jogos como Catan, Rebel Princess, Zombicide e muitos outros)."
+def is_clarification_turn(text: str) -> bool:
+    return text.lstrip().startswith(CLARIFICATION_OPENERS)
+
+
+def is_reply_to_ignis_question(question: str, history: Optional[List[ChatTurn]]) -> bool:
+    if not history or history[-1].role not in ("ignis", "assistant") or not history[-1].text.rstrip().endswith("?"):
+        return False
+    return CONFIRMATION_REPLY_PATTERN.match(strip_accents(question.strip().lower())) is not None
+
+
+def last_substantive_user_turn(history: List[ChatTurn]) -> str:
+    user_turns = [turn.text for turn in history if turn.role == "user"]
+    for text in reversed(user_turns):
+        normalized = strip_accents(text.lower())
+        is_short = len(text.split()) <= FOLLOW_UP_MAX_WORDS
+        if not is_short and COREFERENCE_PATTERN.search(normalized) is None and CONFIRMATION_REPLY_PATTERN.match(normalized.strip()) is None:
+            return text
+    return user_turns[-1] if user_turns else ""
+
+
+def build_system_list_response(system_names: List[str]) -> AskIgnisResponse:
+    paragraph1 = SYSTEM_LIST_OPENER
+    paragraph2 = (
+        f"Hoje tenho regras indexadas de: {', '.join(system_names)}."
+        if system_names
+        else "No momento ainda não há compêndios de RPG indexados na forja."
     )
+    paragraph3 = (
+        "Também guardo manuais de milhares de jogos de tabuleiro. Diga-me o sistema ou jogo da sua mesa e o que deseja consultar, "
+        "e abrirei as plantas certas na bigorna!"
+    )
+    return AskIgnisResponse(
+        answer=f"{paragraph1}\n\n{paragraph2}\n\n{paragraph3}",
+        expression="confident",
+        segments=[
+            SpeechSegment(expression="confident", text=paragraph1),
+            SpeechSegment(expression="focused-on-paper", text=paragraph2),
+            SpeechSegment(expression="wink", text=paragraph3),
+        ],
+        source_documents=[],
+    )
+
+
+def build_ambiguous_clarification_response(topic: str) -> AskIgnisResponse:
+    paragraph1 = AMBIGUOUS_OPENER
     paragraph2 = (
         f"Para qual jogo ou sistema você gostaria de consultar essas regras de {topic}, viajante? "
         "Diga-me o nome da sua mesa para que eu consulte os pergaminhos exatos na bigorna!"
@@ -602,8 +692,31 @@ def build_ambiguous_clarification_response(topic: str) -> AskIgnisResponse:
     )
 
 
+def is_generic_character_creation_request(question: str) -> bool:
+    normalized = strip_accents(question.lower())
+    return CHARACTER_CREATION_PATTERN.search(normalized) is not None and EXPLICIT_PLATFORM_PATTERN.search(normalized) is None
+
+
+def build_character_creation_clarification_response() -> AskIgnisResponse:
+    paragraph1 = CHARACTER_CREATION_OPENER
+    paragraph2 = (
+        "Antes de acender as brasas, me diga que tipo de ajuda você procura: quer criar e salvar a ficha aqui no TableForge "
+        "(aba Perfil → Personagens), montar um personagem genérico sem seguir nenhum sistema, "
+        "ou construí-lo conforme as regras oficiais da sua mesa? Nesse último caso, me diga qual é o sistema."
+    )
+    return AskIgnisResponse(
+        answer=f"{paragraph1}\n\n{paragraph2}",
+        expression="focused",
+        segments=[
+            SpeechSegment(expression="wink", text=paragraph1),
+            SpeechSegment(expression="focused", text=paragraph2),
+        ],
+        source_documents=[],
+    )
+
+
 def build_negation_correction_response(rejected_system_name: str) -> AskIgnisResponse:
-    paragraph1 = "Entendido, viajante! Peço perdão pelas faíscas precipitadas da minha forja."
+    paragraph1 = NEGATION_OPENER
     paragraph2 = (
         f"Já afastei os compêndios de {rejected_system_name}. Qual é o jogo de tabuleiro ou sistema de RPG sobre o qual você gostaria de consultar as regras? "
         "Diga-me o título da sua mesa e trarei os pergaminhos certos para a bigorna!"
@@ -620,7 +733,7 @@ def build_negation_correction_response(rejected_system_name: str) -> AskIgnisRes
 
 
 def build_boardgame_capability_response() -> AskIgnisResponse:
-    paragraph1 = "O calor da bigorna e o tinir dos peões sobre o tabuleiro são velhos conhecidos da minha forja!"
+    paragraph1 = BOARDGAME_OPENER
     paragraph2 = (
         "Meus compêndios agora guardam mais de 22 mil manuais de jogos de tabuleiro e regras oficiais indexados — "
         "desde grandes clássicos como Catan, Carcassonne e Terraforming Mars, até jogos modernos como Rebel Princess, Dixit ou party games e dungeon crawlers."
@@ -645,24 +758,16 @@ def build_retrieval_query(
     active_game_title: Optional[str] = None,
 ) -> str:
     expanded = expand_mechanical_terms(question)
-    if active_game_title:
-        if strip_accents(active_game_title.lower()) not in strip_accents(expanded.lower()):
-            return f"{active_game_title} {expanded}".strip()
-        return expanded
-    if active_system_name:
-        if strip_accents(active_system_name.lower()) not in strip_accents(expanded.lower()):
-            return f"{active_system_name} {expanded}".strip()
-        return expanded
-    if not history:
-        return expanded
-    words = question.split()
-    is_short = len(words) <= FOLLOW_UP_MAX_WORDS
-    has_coreference = COREFERENCE_PATTERN.search(strip_accents(question.lower())) is not None
-    if not is_short and not has_coreference:
-        return expanded
-    last_user_turn = next((turn.text for turn in reversed(history) if turn.role == "user"), "")
-    combined = f"{last_user_turn} {question}".strip() if last_user_turn else question
-    return expand_mechanical_terms(combined)
+    if history:
+        is_short = len(question.split()) <= FOLLOW_UP_MAX_WORDS
+        has_coreference = COREFERENCE_PATTERN.search(strip_accents(question.lower())) is not None
+        previous_turn = last_substantive_user_turn(history)
+        if (is_short or has_coreference) and previous_turn:
+            expanded = expand_mechanical_terms(f"{previous_turn} {question}".strip())
+    topic = active_game_title or active_system_name
+    if topic and strip_accents(topic.lower()) not in strip_accents(expanded.lower()):
+        return f"{topic} {expanded}".strip()
+    return expanded
 
 
 def primary_api_key() -> str:
@@ -697,7 +802,18 @@ def elapsed_ms(started_at: float) -> int:
     return int((time.perf_counter() - started_at) * 1000)
 
 
+ROUTER_CHEAP_MODEL_PATTERN = re.compile(r"lite|8b|instant|mini|nano", re.IGNORECASE)
+ROUTER_GREETING_MAX_WORDS = 6
+
+
 class IgnisAIService:
+    reranker: Optional[Reranker] = None
+    query_router: Optional[QueryRouter] = None
+    game_index: Optional[GameTitleIndex] = None
+    retrieval_fetch_k = 32
+    retrieval_top_k = 16
+    max_docs_per_source = 6
+
     def __init__(
         self,
         chroma_dir: Optional[str] = None,
@@ -734,10 +850,15 @@ class IgnisAIService:
 
         self.vector_store: Optional[Chroma] = None
         self._init_vector_store()
-        self.system_catalog = self._load_system_catalog()
+        self.system_catalog, self.game_index = self._load_catalogs()
+        self.reranker = build_reranker()
+        self.retrieval_fetch_k = int(os.getenv("RETRIEVAL_FETCH_K", "32"))
+        self.retrieval_top_k = int(os.getenv("RETRIEVAL_TOP_K", "16"))
+        self.max_docs_per_source = int(os.getenv("RETRIEVAL_MAX_PER_SOURCE", "6"))
 
         self.llm_chain = self._init_llm_chain()
         self.llm = self.llm_chain[0].llm if self.llm_chain else None
+        self.query_router = self._init_query_router()
         self.prompt = self._build_prompt()
         self.output_parser = StrOutputParser()
 
@@ -836,6 +957,7 @@ class IgnisAIService:
         self.prompt = self._build_prompt()
         self.llm_chain = self._init_llm_chain()
         self.llm = self.llm_chain[0].llm if self.llm_chain else None
+        self.query_router = self._init_query_router()
 
     async def arefresh_config(self) -> None:
         try:
@@ -878,15 +1000,51 @@ class IgnisAIService:
             ]
         )
 
-    def _load_system_catalog(self) -> SystemCatalog:
+    def _load_catalogs(self) -> Tuple[SystemCatalog, GameTitleIndex]:
         try:
-            sources = load_distinct_sources(self.chroma_dir)
+            records = load_source_records(self.chroma_dir)
         except Exception as error:
-            logger.warning("Não foi possível listar as fontes do ChromaDB para o filtro por sistema: %s", error)
-            sources = []
-        catalog = SystemCatalog(sources)
-        logger.info("Catálogo de sistemas carregado: %d fontes em %d sistemas", len(sources), catalog.system_count)
-        return catalog
+            logger.warning("Não foi possível listar as fontes do ChromaDB para os filtros por sistema e jogo: %s", error)
+            records = []
+        catalog = SystemCatalog(record.source for record in records)
+        game_index = GameTitleIndex(records)
+        logger.info(
+            "Catálogos carregados: %d fontes, %d sistemas e %d títulos de jogos de tabuleiro",
+            len(records),
+            catalog.system_count,
+            game_index.title_count,
+        )
+        return catalog, game_index
+
+    def _router_candidate(self) -> LlmCandidate:
+        override = os.getenv("ROUTER_MODEL", "").strip()
+        if override:
+            provider, _, model = override.partition(":")
+            for candidate in self.llm_chain:
+                if candidate.entry.provider == provider.strip().lower() and model.strip():
+                    return LlmCandidate(LlmChainEntry(candidate.entry.provider, model.strip()), candidate.llm)
+        for candidate in self.llm_chain:
+            if ROUTER_CHEAP_MODEL_PATTERN.search(candidate.entry.model):
+                return candidate
+        return self.llm_chain[-1]
+
+    def _init_query_router(self) -> Optional[QueryRouter]:
+        if not env_flag("ENABLE_QUERY_ROUTER", True) or not self.llm_chain:
+            return None
+        candidate = self._router_candidate()
+        timeout_seconds = float(os.getenv("ROUTER_TIMEOUT_SECONDS", "4"))
+        llm = ChatOpenAI(
+            model=candidate.entry.model,
+            temperature=0,
+            api_key=candidate.llm.openai_api_key,
+            base_url=candidate.llm.openai_api_base,
+            timeout=timeout_seconds,
+            max_retries=0,
+            max_tokens=int(os.getenv("ROUTER_MAX_TOKENS", "200")),
+            model_kwargs={"response_format": {"type": "json_object"}},
+        )
+        logger.info("Roteador de intenção do Ignis: %s", candidate.label)
+        return QueryRouter(llm, timeout_seconds=timeout_seconds)
 
     def _init_vector_store(self) -> None:
         try:
@@ -1159,35 +1317,69 @@ class IgnisAIService:
             self.system_catalog = catalog
         return catalog
 
+    @property
+    def _active_game_index(self) -> GameTitleIndex:
+        if self.game_index is None:
+            self.game_index = GameTitleIndex([])
+        return self.game_index
+
+    def _topic_payload(self, system_key: Optional[str], game_title: Optional[str]) -> IgnisTopic:
+        return IgnisTopic(
+            system=system_key,
+            system_name=self._active_system_catalog.display_name(system_key) if system_key else None,
+            game_title=game_title,
+        )
+
+    def _carry_topic(self, topic: Optional[IgnisTopic]) -> IgnisTopic:
+        if topic is None:
+            return IgnisTopic()
+        return self._topic_payload(topic.system, topic.game_title)
+
     def _resolve_active_topic(
         self,
         question: str,
         history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic] = None,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         catalog = self._active_system_catalog
         negated_system = catalog.detect_negated(question)
         direct_system = catalog.detect(question)
-        direct_game = extract_game_from_text(question, USER_GAME_PATTERNS)
+        direct_game = self._active_game_index.find_in_text(question) or extract_game_from_text(question, USER_GAME_PATTERNS)
+        switches_category = CATEGORY_SWITCH_PATTERN.search(strip_accents(question.lower())) is not None
 
-        if direct_system:
-            return direct_system, None, negated_system
-        if direct_game:
+        if direct_game and (switches_category or not direct_system):
             return None, direct_game, negated_system
+        if direct_system and not switches_category:
+            return direct_system, None, negated_system
+
+        if topic is not None:
+            if topic.system and topic.system != negated_system and catalog.sources_for(topic.system):
+                if switches_category:
+                    return None, None, topic.system
+                return topic.system, None, negated_system
+            if topic.game_title:
+                return None, topic.game_title, negated_system
 
         if not history:
-            return None, None, negated_system
+            return None, None, negated_system or direct_system
 
         for turn in reversed(history):
             if turn.role == "user":
                 turn_system = catalog.detect(turn.text)
                 if turn_system and turn_system != negated_system:
+                    if switches_category:
+                        return None, None, turn_system
                     return turn_system, None, negated_system
                 turn_game = extract_game_from_text(turn.text, USER_GAME_PATTERNS)
                 if turn_game:
                     return None, turn_game, negated_system
             elif turn.role in ("ignis", "assistant"):
+                if is_clarification_turn(turn.text):
+                    continue
                 turn_system = catalog.detect(turn.text)
                 if turn_system and turn_system != negated_system:
+                    if switches_category:
+                        return None, None, turn_system
                     return turn_system, None, negated_system
                 turn_game = extract_game_from_text(turn.text, IGNIS_GAME_PATTERNS)
                 if turn_game:
@@ -1199,51 +1391,107 @@ class IgnisAIService:
         self,
         question: str,
         history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic] = None,
     ) -> Optional[AskIgnisResponse]:
         normalized = strip_accents(question.lower())
-        direct_game = extract_game_from_text(question, USER_GAME_PATTERNS)
+        direct_game = self._active_game_index.find_in_text(question) or extract_game_from_text(question, USER_GAME_PATTERNS)
 
         if BOARDGAME_CAPABILITY_PATTERN.search(normalized) and not direct_game:
             return build_boardgame_capability_response()
 
-        active_system, active_game, negated_system = self._resolve_active_topic(question, history)
+        if SYSTEM_LIST_PATTERN.search(normalized) and not direct_game and self._active_system_catalog.detect(question) is None:
+            return build_system_list_response(self._active_system_catalog.available_systems())
+
+        active_system, active_game, negated_system = self._resolve_active_topic(question, history, topic)
 
         if negated_system and not active_system and not active_game:
-            if re.search(r"\b(nao\s+e|nao\s+era|nao\s+estou\s+falando|nao\s+to\s+falando|sem\s+ser)\b", normalized):
+            if NEGATION_REPLY_PATTERN.search(normalized) or CATEGORY_SWITCH_PATTERN.search(normalized):
                 return build_negation_correction_response(self._active_system_catalog.display_name(negated_system))
 
         if not active_system and not active_game:
+            if is_generic_character_creation_request(question):
+                return build_character_creation_clarification_response()
             topic = detect_ambiguous_mechanic(question)
             if topic and not self._active_system_catalog.detect(question) and not direct_game:
                 return build_ambiguous_clarification_response(topic)
 
         return None
 
-    async def _aretrieve(self, question: str, is_panel: bool, history: Optional[List[ChatTurn]]) -> List[Document]:
-        if self._is_platform_question(question):
-            return self._platform_guide_docs(is_panel)
+    async def _aroute(self, question: str, history: Optional[List[ChatTurn]]) -> Optional[RouteDecision]:
+        if self.query_router is None:
+            return None
+        decision = await self.query_router.aroute(question, history, self._active_system_catalog.system_keys())
+        if decision is not None:
+            logger.info(
+                "Roteador | intenção: %s | sistema: %s | jogo: %s | busca: %s",
+                decision.intent,
+                decision.system,
+                decision.game_title,
+                decision.search_query,
+            )
+        return decision
 
-        active_system, active_game, _ = self._resolve_active_topic(question, history)
+    def _build_search_filter(self, question: str, active_system: Optional[str], active_game: Optional[str]) -> Optional[dict]:
+        if active_system:
+            sources = self._active_system_catalog.sources_for(active_system)
+            return {"source": {"$in": sources}} if sources else None
+        if active_game:
+            title_filter = self._active_game_index.filter_for(active_game)
+            if title_filter is not None:
+                return title_filter
+        if active_game or CATEGORY_SWITCH_PATTERN.search(strip_accents(question.lower())):
+            return boardgame_filter()
+        return None
+
+    async def _arerank_and_trim(self, query: str, documents: List[Document]) -> List[Document]:
+        if self.reranker is not None and documents:
+            documents = await asyncio.to_thread(self.reranker.rerank, query, documents, len(documents))
+        return cap_per_source(documents, self.max_docs_per_source)[: self.retrieval_top_k]
+
+    async def _aretrieve(
+        self,
+        question: str,
+        is_panel: bool,
+        history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic] = None,
+        decision: Optional[RouteDecision] = None,
+    ) -> Tuple[List[Document], IgnisTopic]:
         catalog = self._active_system_catalog
+        if decision is None:
+            is_platform = self._is_platform_question(question)
+        else:
+            is_platform = decision.intent == "platform" or (
+                self._is_platform_question(question) and decision.system is None and decision.intent not in ("rules", "character_creation")
+            )
+        if is_platform and catalog.detect(question) is None:
+            return self._platform_guide_docs(is_panel), self._carry_topic(topic)
+
+        active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
+        if active_system is None and active_game is None and decision is not None:
+            if decision.system and catalog.sources_for(decision.system):
+                active_system = decision.system
+            elif decision.game_title:
+                active_game = decision.game_title
         active_system_name = catalog.display_name(active_system) if active_system else None
 
-        retrieval_query = build_retrieval_query(
+        routed_query = decision.search_query if decision is not None and decision.search_query else None
+        retrieval_query = routed_query or build_retrieval_query(
             question,
             history=history,
             active_system_name=active_system_name,
             active_game_title=active_game,
         )
-        search_filter = catalog.sources_for(active_system) if active_system else None
-        filter_dict = {"source": {"$in": search_filter}} if search_filter else None
+        filter_dict = self._build_search_filter(question, active_system, active_game)
 
-        documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=16)
+        documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=self.retrieval_fetch_k)
         if len(documents) < 3 and filter_dict is not None:
-            fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=16)
+            fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=self.retrieval_fetch_k)
             if fallback_docs:
                 documents = fallback_docs
+        documents = await self._arerank_and_trim(retrieval_query, documents)
         if len(documents) < 3 and self.enable_web_search:
             documents.extend(await fetch_external_docs(retrieval_query, include_duckduckgo=self.enable_duckduckgo))
-        return documents
+        return documents, self._topic_payload(active_system, active_game)
 
     async def _abuild_context(
         self,
@@ -1251,7 +1499,8 @@ class IgnisAIService:
         user_id: Optional[str],
         client_source: str,
         history: Optional[List[ChatTurn]],
-    ) -> Tuple[Optional[str], List[SourceDocument]]:
+        topic: Optional[IgnisTopic] = None,
+    ) -> Tuple[Optional[str], List[SourceDocument], IgnisTopic]:
         await self.arefresh_config()
         is_panel = str(client_source).strip().lower() == "panel"
         logger.info(
@@ -1262,13 +1511,18 @@ class IgnisAIService:
             question,
         )
 
-        if self._is_greeting_or_casual(question):
-            return CASUAL_CONTEXT, []
+        if self._is_greeting_or_casual(question) and not is_reply_to_ignis_question(question, history):
+            return CASUAL_CONTEXT, [], self._carry_topic(topic)
 
-        documents = await self._aretrieve(question, is_panel, history)
+        decision = await self._aroute(question, history)
+        if decision is not None and decision.intent == "greeting" and len(question.split()) <= ROUTER_GREETING_MAX_WORDS:
+            return CASUAL_CONTEXT, [], self._carry_topic(topic)
+
+        documents, resolved_topic = await self._aretrieve(question, is_panel, history, topic, decision)
         if not documents:
-            return None, []
-        return self._format_context_and_sources(documents)
+            return None, [], resolved_topic
+        context_text, source_docs = self._format_context_and_sources(documents)
+        return context_text, source_docs, resolved_topic
 
     def _rag_chain(self, llm: Optional[ChatOpenAI] = None):
         return self.prompt | (llm or self.llm) | self.output_parser
@@ -1307,22 +1561,43 @@ class IgnisAIService:
                 logger.error("Contingência %s falhou: %s", candidate.label, error, exc_info=True)
         raise self._generation_error(quota_error) from quota_error
 
-    def _build_response(self, raw_answer: str, source_docs: List[SourceDocument]) -> AskIgnisResponse:
+    def _build_response(self, raw_answer: str, source_docs: List[SourceDocument], topic: Optional[IgnisTopic] = None) -> AskIgnisResponse:
         clean_answer, primary_expression, segments = self._parse_expression_segments(raw_answer)
         return AskIgnisResponse(
             answer=clean_answer,
             expression=primary_expression,
             segments=segments,
             source_documents=source_docs,
+            topic=topic or IgnisTopic(),
         )
 
-    @staticmethod
-    def _no_sources_response() -> AskIgnisResponse:
+    def _intercept_with_topic(self, question: str, history: Optional[List[ChatTurn]], topic: Optional[IgnisTopic]) -> Optional[AskIgnisResponse]:
+        intercept = self._check_conversational_intercept(question, history, topic)
+        if intercept is None:
+            return None
+        active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
+        return intercept.model_copy(update={"topic": self._topic_payload(active_system, active_game)})
+
+    def _no_sources_response(self, question: str, history: Optional[List[ChatTurn]], topic: Optional[IgnisTopic] = None) -> AskIgnisResponse:
+        catalog = self._active_system_catalog
+        active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
+        topic = catalog.display_name(active_system) if active_system else active_game
+        scope = f" de {topic}" if topic else ""
+        paragraph1 = f"As chamas da minha forja ainda não iluminaram esses pergaminhos{scope} sobre esse tema, viajante."
+        systems = catalog.available_systems()
+        paragraph2 = (
+            (f"Hoje guardo compêndios de {', '.join(systems)}, além de manuais de jogos de tabuleiro. " if systems else "")
+            + "Quer me dizer com outras palavras o que precisa, ou prefere consultar outro sistema ou jogo?"
+        )
         return AskIgnisResponse(
-            answer=NO_SOURCES_ANSWER,
+            answer=f"{paragraph1}\n\n{paragraph2}",
             expression="exhausted",
-            segments=[SpeechSegment(expression="exhausted", text=NO_SOURCES_ANSWER)],
+            segments=[
+                SpeechSegment(expression="exhausted", text=paragraph1),
+                SpeechSegment(expression="focused", text=paragraph2),
+            ],
             source_documents=[],
+            topic=self._topic_payload(active_system, active_game),
         )
 
     @staticmethod
@@ -1342,25 +1617,26 @@ class IgnisAIService:
         user_id: Optional[str] = None,
         client_source: str = "app",
         history: Optional[List[ChatTurn]] = None,
+        topic: Optional[IgnisTopic] = None,
     ) -> AskIgnisResponse:
         self._ensure_provider()
         started_at = time.perf_counter()
 
-        intercept = self._check_conversational_intercept(question, history)
+        intercept = self._intercept_with_topic(question, history, topic)
         if intercept is not None:
             self._log_timing(user_id, started_at, 0, 0, 0)
             return intercept
 
-        context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
+        context_text, source_docs, resolved_topic = await self._abuild_context(question, user_id, client_source, history, topic)
         retrieval_ms = elapsed_ms(started_at)
         if context_text is None:
             self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
-            return self._no_sources_response()
+            return self._no_sources_response(question, history, topic)
 
         generation_started_at = time.perf_counter()
         raw_answer = await self._agenerate(context_text, question, history)
         self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
-        return self._build_response(raw_answer, source_docs)
+        return self._build_response(raw_answer, source_docs, resolved_topic)
 
     async def astream(
         self,
@@ -1368,11 +1644,12 @@ class IgnisAIService:
         user_id: Optional[str] = None,
         client_source: str = "app",
         history: Optional[List[ChatTurn]] = None,
+        topic: Optional[IgnisTopic] = None,
     ) -> AsyncIterator[StreamEvent]:
         self._ensure_provider()
         started_at = time.perf_counter()
 
-        intercept = self._check_conversational_intercept(question, history)
+        intercept = self._intercept_with_topic(question, history, topic)
         if intercept is not None:
             yield "sources", []
             yield "expression", {"expression": intercept.expression}
@@ -1381,12 +1658,12 @@ class IgnisAIService:
             yield "done", intercept.model_dump()
             return
 
-        context_text, source_docs = await self._abuild_context(question, user_id, client_source, history)
+        context_text, source_docs, resolved_topic = await self._abuild_context(question, user_id, client_source, history, topic)
         retrieval_ms = elapsed_ms(started_at)
         yield "sources", [source.model_dump() for source in source_docs]
 
         if context_text is None:
-            response = self._no_sources_response()
+            response = self._no_sources_response(question, history, topic)
             yield "expression", {"expression": response.expression}
             yield "delta", {"expression": response.expression, "text": response.answer}
             self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
@@ -1420,7 +1697,7 @@ class IgnisAIService:
             yield event
 
         self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
-        yield "done", self._build_response("".join(raw_chunks), source_docs).model_dump()
+        yield "done", self._build_response("".join(raw_chunks), source_docs, resolved_topic).model_dump()
 
 
 ForgeMasterAIService = IgnisAIService

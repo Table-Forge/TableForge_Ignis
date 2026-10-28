@@ -127,6 +127,27 @@ class ChatTurn(BaseModel):
     )
 
 
+class IgnisTopic(BaseModel):
+    system: Optional[str] = Field(
+        default=None,
+        max_length=50,
+        description="Chave do sistema de RPG em foco na conversa (ex.: `dnd5e`, `cthulhu`)",
+        examples=["dnd5e"],
+    )
+    system_name: Optional[str] = Field(
+        default=None,
+        max_length=100,
+        description="Nome de exibição do sistema em foco",
+        examples=["D&D 5e"],
+    )
+    game_title: Optional[str] = Field(
+        default=None,
+        max_length=100,
+        description="Título do jogo de tabuleiro em foco na conversa",
+        examples=["Catan"],
+    )
+
+
 class AskIgnisRequest(BaseModel):
     question: str = Field(
         ...,
@@ -151,6 +172,11 @@ class AskIgnisRequest(BaseModel):
             "Turnos anteriores da conversa, do mais antigo ao mais recente, para perguntas de continuação. "
             f"Apenas os últimos {MAX_HISTORY_TURNS} são considerados."
         ),
+    )
+
+    topic: Optional[IgnisTopic] = Field(
+        default=None,
+        description="Tópico em foco devolvido pela resposta anterior (`topic`), reenviado pelo cliente para manter o contexto da conversa",
     )
 
     @field_validator("history")
@@ -209,6 +235,10 @@ class AskIgnisResponse(BaseModel):
     source_documents: List[SourceDocument] = Field(
         default_factory=list,
         description="Lista de livros, páginas e fontes oficiais utilizadas como evidência para a resposta",
+    )
+    topic: IgnisTopic = Field(
+        default_factory=IgnisTopic,
+        description="Sistema ou jogo em foco após esta resposta; o cliente deve reenviá-lo em `topic` na próxima pergunta",
     )
 
 

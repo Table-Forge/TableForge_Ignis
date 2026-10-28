@@ -1,15 +1,17 @@
 import asyncio
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import openai
+from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
+from langchain_openai import ChatOpenAI
 
-from models.schemas import ChatTurn, IgnisConfig, IgnisProviderEntry
+from models.schemas import ChatTurn, IgnisConfig, IgnisProviderEntry, IgnisTopic
 from services.ai_service import (
     GEMINI_BASE_URL,
     GROQ_BASE_URL,
@@ -18,14 +20,21 @@ from services.ai_service import (
     LlmCandidate,
     LlmChainEntry,
     NoProviderConfiguredError,
+    USER_GAME_PATTERNS,
+    build_ambiguous_clarification_response,
     build_retrieval_query,
     expand_mechanical_terms,
+    extract_game_from_text,
     format_history,
+    is_reply_to_ignis_question,
     iter_expression_deltas,
     normalize_personality_prompt,
     parse_llm_chain,
 )
 from services.external_search import _prepare_open5e_query
+from services.game_index import GameTitleIndex, SourceRecord, boardgame_filter
+from services.query_router import RouteDecision, parse_route_decision
+from services.reranker import cap_per_source
 from services.secret_box import ENCRYPTED_PREFIX, SecretBox
 from services.system_catalog import SystemCatalog
 
@@ -49,6 +58,20 @@ class PlatformRoutingTests(unittest.TestCase):
         self.assertTrue(service._is_platform_question("Onde fica o menu de configurações?"))
         self.assertFalse(service._is_platform_question("No sistema Pathfinder 2e, como funciona o descanso?"))
         self.assertFalse(service._is_platform_question("Quais as regras de combate e descanso longo?"))
+        self.assertFalse(service._is_platform_question("Eu queria criar um personagem de Chamado de Cthulhu, me ajuda?"))
+
+    def test_retrieval_prefers_rpg_system_over_platform_keywords(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["chamado-de-cthulhu-livro-basico.pdf"])
+        service.enable_web_search = False
+        rule_docs = [Document(page_content="Criação de investigador", metadata={"source": "chamado-de-cthulhu-livro-basico.pdf", "page": 30})] * 3
+        with patch.object(service, "_asearch_vector_store", new=AsyncMock(return_value=rule_docs)) as search:
+            documents, topic = asyncio.run(service._aretrieve("Como criar um personagem em Chamado de Cthulhu?", True, None))
+            guide_docs, _ = asyncio.run(service._aretrieve("Como criar uma campanha no app?", True, None))
+        self.assertEqual(documents, rule_docs)
+        self.assertEqual(topic.system, "cthulhu")
+        self.assertEqual(search.call_args.args[1], {"source": {"$in": ["chamado-de-cthulhu-livro-basico.pdf"]}})
+        self.assertEqual(guide_docs[0].metadata["source"], "5etools:guia_oficial_painel_tableforge")
 
     def test_greeting_detection(self):
         service = bare_service()
@@ -101,6 +124,127 @@ class PersonalityPromptTests(unittest.TestCase):
             IgnisConfig(personality_prompt="curto demais")
 
 
+class GameTitleIndexTests(unittest.TestCase):
+    def setUp(self):
+        self.index = GameTitleIndex(
+            [
+                SourceRecord("ludopedia_1", "CATAN (The Settlers of Catan) - Regras oficiais", "Regras"),
+                SourceRecord("ludopedia_2", "Catan: Seafarers - Manual Devir", "Regras Traduzidas"),
+                SourceRecord("ludopedia_3", "Terraforming Mars - Manual em português", "Regras"),
+                SourceRecord("ludopedia_4", "Magia - Manual de regras", "Regras"),
+                SourceRecord("DnD Livro do Jogador 5e.pdf", "DnD Livro do Jogador 5e", None),
+            ]
+        )
+
+    def test_finds_titles_and_aliases_in_text(self):
+        self.assertEqual(self.index.find_in_text("como joga terraforming mars?"), "Terraforming Mars")
+        self.assertEqual(self.index.find_in_text("regras do catan"), "CATAN")
+        self.assertIsNone(self.index.find_in_text("como funciona a magia?"))
+        self.assertIsNone(self.index.find_in_text("terraforming"))
+
+    def test_resolves_typos_and_builds_source_filter(self):
+        self.assertEqual(self.index.resolve("terraformin mars"), "Terraforming Mars")
+        self.assertEqual(self.index.filter_for("catan"), {"source": {"$in": ["ludopedia_1", "ludopedia_2"]}})
+        self.assertIsNone(self.index.filter_for("xadrez"))
+        self.assertEqual(boardgame_filter(), {"category": {"$in": ["Regras", "Regras Traduzidas"]}})
+
+
+class QueryRouterTests(unittest.TestCase):
+    def test_parses_decision_and_rejects_unknown_systems(self):
+        raw = '```json\n{"intent": "rules", "system": "DND5E", "game_title": null, "search_query": "D&D 5e regras do bardo"}\n```'
+        decision = parse_route_decision(raw, ["dnd5e", "cthulhu"])
+        self.assertEqual(decision, RouteDecision("rules", "dnd5e", None, "D&D 5e regras do bardo"))
+        self.assertEqual(parse_route_decision('{"intent": "magic", "system": "gurps"}', ["dnd5e"]), RouteDecision("other", None, None, ""))
+        self.assertIsNone(parse_route_decision("sem json", ["dnd5e"]))
+
+    def test_retrieval_uses_router_decision_when_heuristics_find_nothing(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["chamado-de-cthulhu-livro-basico.pdf"])
+        service.enable_web_search = False
+        docs = [Document(page_content="x", metadata={"source": "chamado-de-cthulhu-livro-basico.pdf", "page": 1})] * 3
+        decision = RouteDecision("rules", "cthulhu", None, "Chamado de Cthulhu criação de investigador")
+        with patch.object(service, "_asearch_vector_store", new=AsyncMock(return_value=docs)) as search:
+            documents, topic = asyncio.run(service._aretrieve("como faço um investigador?", False, None, None, decision))
+        self.assertEqual(len(documents), 3)
+        self.assertEqual(topic.system, "cthulhu")
+        self.assertEqual(search.call_args.args[0], "Chamado de Cthulhu criação de investigador")
+        self.assertEqual(search.call_args.args[1], {"source": {"$in": ["chamado-de-cthulhu-livro-basico.pdf"]}})
+
+
+class FakeRouterLlm:
+    def __init__(self, content=None, delay=0.0):
+        self.content = content
+        self.delay = delay
+
+    async def ainvoke(self, messages):
+        await asyncio.sleep(self.delay)
+        if self.content is None:
+            raise RuntimeError("provider down")
+        return type("Reply", (), {"content": self.content})()
+
+
+class QueryRouterRuntimeTests(unittest.TestCase):
+    def test_router_returns_decision_and_degrades_to_none_on_failure_or_timeout(self):
+        from services.query_router import QueryRouter
+
+        good = QueryRouter(FakeRouterLlm('{"intent":"rules","system":"cthulhu","game_title":null,"search_query":"Call of Cthulhu ficha"}'), timeout_seconds=1)
+        self.assertEqual(asyncio.run(good.aroute("cuthulu ficha", None, ["cthulhu"])), RouteDecision("rules", "cthulhu", None, "Call of Cthulhu ficha"))
+        self.assertIsNone(asyncio.run(QueryRouter(FakeRouterLlm(None), timeout_seconds=1).aroute("x", None, [])))
+        self.assertIsNone(asyncio.run(QueryRouter(FakeRouterLlm("{}", delay=0.2), timeout_seconds=0.05).aroute("x", None, [])))
+
+    def test_router_model_is_the_cheapest_in_the_chain_and_can_be_disabled(self):
+        service = bare_service()
+        service.llm_chain = [
+            LlmCandidate(LlmChainEntry("groq", "llama-3.3-70b-versatile"), ChatOpenAI(model="llama-3.3-70b-versatile", api_key="gsk_x", base_url=GROQ_BASE_URL)),
+            LlmCandidate(LlmChainEntry("groq", "llama-3.1-8b-instant"), ChatOpenAI(model="llama-3.1-8b-instant", api_key="gsk_x", base_url=GROQ_BASE_URL)),
+        ]
+        with patch.dict(os.environ, {"ENABLE_QUERY_ROUTER": "true", "ROUTER_MODEL": ""}):
+            router = service._init_query_router()
+        self.assertIsNotNone(router)
+        self.assertEqual(router._llm.model_name, "llama-3.1-8b-instant")
+        self.assertEqual(router._llm.model_kwargs["response_format"], {"type": "json_object"})
+        with patch.dict(os.environ, {"ENABLE_QUERY_ROUTER": "false"}):
+            self.assertIsNone(service._init_query_router())
+
+
+class RetrievalShapingTests(unittest.TestCase):
+    def test_cap_per_source_keeps_order_and_limits_each_source(self):
+        docs = [Document(page_content=str(i), metadata={"source": "a" if i < 5 else "b"}) for i in range(8)]
+        capped = cap_per_source(docs, 2)
+        self.assertEqual([d.metadata["source"] for d in capped], ["a", "a", "b", "b"])
+        self.assertEqual([d.page_content for d in capped], ["0", "1", "5", "6"])
+
+    def test_boardgame_questions_filter_by_title_or_category(self):
+        service = bare_service()
+        service.game_index = GameTitleIndex([SourceRecord("ludopedia_9", "Zombicide - Manual", "Regras")])
+        self.assertEqual(service._build_search_filter("como joga zombicide", None, "Zombicide"), {"source": {"$in": ["ludopedia_9"]}})
+        self.assertEqual(service._build_search_filter("regras do boardgame do alien", None, None), boardgame_filter())
+        self.assertIsNone(service._build_search_filter("como funciona o combate?", None, None))
+
+
+class ConversationTopicTests(unittest.TestCase):
+    def test_explicit_topic_beats_history_and_yields_to_the_question(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf", "chamado-de-cthulhu-livro-basico.pdf"])
+        history = [ChatTurn(role="user", text="regras de cthulhu"), ChatTurn(role="ignis", text="...")]
+        topic = IgnisTopic(system="dnd5e", system_name="D&D 5e")
+        self.assertEqual(service._resolve_active_topic("e o descanso?", history, topic), ("dnd5e", None, None))
+        self.assertEqual(service._resolve_active_topic("e no pathfinder?", history, topic), ("pathfinder", None, None))
+        self.assertEqual(service._resolve_active_topic("não seria do rpg, seria do boardgame", None, topic), (None, None, "dnd5e"))
+        self.assertEqual(service._resolve_active_topic("e as cartas?", None, IgnisTopic(game_title="Catan")), (None, "Catan", None))
+
+    def test_intercepts_and_fallback_carry_the_topic(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf"])
+        response = service._intercept_with_topic("teste de morte no d&d", None, None)
+        self.assertIsNone(response)
+        clarification = service._intercept_with_topic("me ajuda a criar um personagem", None, None)
+        self.assertEqual(clarification.topic, IgnisTopic())
+        fallback = service._no_sources_response("regras de d&d", None, None)
+        self.assertEqual(fallback.topic.system, "dnd5e")
+        self.assertEqual(fallback.topic.system_name, "D&D 5e")
+
+
 class SystemCatalogTests(unittest.TestCase):
     def setUp(self):
         self.catalog = SystemCatalog(
@@ -122,6 +266,20 @@ class SystemCatalogTests(unittest.TestCase):
     def test_no_filter_without_system_or_sources(self):
         self.assertIsNone(self.catalog.filter_for("como funciona o descanso longo?"))
         self.assertIsNone(self.catalog.filter_for("regras de tormenta 20"))
+
+    def test_fuzzy_detection_tolerates_typos_without_false_positives(self):
+        self.assertEqual(self.catalog.detect("regras do call of cuthulu"), "cthulhu")
+        self.assertEqual(self.catalog.detect("como criar ficha no pathfaider?"), "pathfinder")
+        self.assertEqual(self.catalog.detect("tormneta 20 magias"), "tormenta")
+        for text in ("falou que o mago morreu", "aline e pedro jogam", "qual a melhor espada?", "o fato é que perdi", "vamos lançar os dados"):
+            self.assertIsNone(self.catalog.detect(text), text)
+
+    def test_indexed_systems_have_rules_and_are_listed(self):
+        catalog = SystemCatalog(["Fate_Core_Electronic.pdf", "mouse guard rpg pt-br.pdf", "api:open5e.com/srd-5e", "dd-4e-guia-do-jogador-de-forgotten-realms.pdf"])
+        self.assertEqual(catalog.detect("regras do fate core"), "fate")
+        self.assertEqual(catalog.detect("como joga kids on bikes"), "kidsonbikes")
+        self.assertEqual(catalog.filter_for("regras de d&d")["source"]["$in"], ["api:open5e.com/srd-5e"])
+        self.assertEqual(catalog.available_systems(), ["D&D 5e", "D&D 4e", "Fate", "Mouse Guard"])
 
 
 if __name__ == "__main__":
@@ -198,7 +356,7 @@ class LlmChainTests(unittest.TestCase):
         service.expression_images = {}
 
         async def fake_context(*args, **kwargs):
-            return "ctx", []
+            return "ctx", [], IgnisTopic()
 
         service._abuild_context = fake_context
 
@@ -358,6 +516,70 @@ class ConversationalIntelligenceTests(unittest.TestCase):
         self.assertIsNotNone(response)
         self.assertIn("teste de morte", response.answer)
         self.assertEqual(response.expression, "focused")
+
+    def test_generic_character_creation_asks_for_clarification(self):
+        service = bare_service()
+        response = service._check_conversational_intercept("me ajuda a criar um personagem", None)
+        self.assertIsNotNone(response)
+        self.assertIn("TableForge", response.answer)
+        self.assertIsNone(service._check_conversational_intercept("me ajuda a criar um personagem de chamado de cthulhu", None))
+        self.assertIsNone(service._check_conversational_intercept("como criar um personagem no app?", None))
+        history = [ChatTurn(role="user", text="me ajuda a criar um personagem"), ChatTurn(role="ignis", text=response.answer)]
+        self.assertEqual(service._resolve_active_topic("um genérico mesmo", history), (None, None, None))
+        self.assertEqual(build_retrieval_query("D&D 5e", history, active_system_name="D&D 5e"), "me ajuda a criar um personagem D&D 5e")
+
+    def test_game_titles_keep_accents_and_skip_connectors(self):
+        self.assertEqual(extract_game_from_text("como se joga Coração de Dragão?", USER_GAME_PATTERNS), "Coração de Dragão")
+        self.assertIsNone(extract_game_from_text("ok, vamos mudar pra outro jogo então, me ajuda a criar uma ficha", USER_GAME_PATTERNS))
+
+    def test_switch_from_rpg_to_boardgame_drops_inherited_system(self):
+        service = bare_service()
+        history = [ChatTurn(role="user", text="me passa as regras do jogo do alien"), ChatTurn(role="ignis", text="As plantas de Alien RPG...")]
+        self.assertEqual(service._resolve_active_topic("não seria do rpg, seria do boargame", history), (None, None, "alien"))
+        response = service._check_conversational_intercept("não seria do rpg, seria do boargame", history)
+        self.assertIsNotNone(response)
+        self.assertIn("Alien RPG", response.answer)
+        self.assertEqual(service._resolve_active_topic("e como funciona o estresse?", history), ("alien", None, None))
+
+    def test_system_list_is_answered_from_catalog(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf", "chamado-de-cthulhu-livro-basico.pdf"])
+        response = service._check_conversational_intercept("quais rpgs vc tem regra ai?", None)
+        self.assertIsNotNone(response)
+        self.assertIn("D&D 5e, Call of Cthulhu", response.answer)
+        self.assertIsNone(service._check_conversational_intercept("quais as classes de D&D 5e?", None))
+        self.assertIsNone(service._check_conversational_intercept("quais as classes?", None))
+
+    def test_clarification_turns_do_not_leak_systems_into_topic(self):
+        service = bare_service()
+        history = [ChatTurn(role="user", text="como funciona o combate?"), ChatTurn(role="ignis", text=build_ambiguous_clarification_response("combate").answer)]
+        self.assertEqual(service._resolve_active_topic("um genérico mesmo", history), (None, None, None))
+
+    def test_follow_up_chain_keeps_the_original_question(self):
+        history = [
+            ChatTurn(role="user", text="como funciona o ladino no D&D 5e?"),
+            ChatTurn(role="ignis", text="..."),
+            ChatTurn(role="user", text="e o mago?"),
+            ChatTurn(role="ignis", text="..."),
+        ]
+        self.assertEqual(build_retrieval_query("e o bardo?", history, active_system_name="D&D 5e"), "como funciona o ladino no D&D 5e? e o bardo?")
+
+    def test_short_confirmation_answers_ignis_question(self):
+        history = [ChatTurn(role="user", text="como funciona o combate no D&D 5e?"), ChatTurn(role="ignis", text="Quer que eu detalhe as ações de combate?")]
+        self.assertTrue(is_reply_to_ignis_question("sim", history))
+        self.assertTrue(is_reply_to_ignis_question("a segunda opção", history))
+        self.assertFalse(is_reply_to_ignis_question("oi", history))
+        self.assertFalse(is_reply_to_ignis_question("sim", [ChatTurn(role="ignis", text="Três sucessos encerram o teste.")]))
+        self.assertEqual(build_retrieval_query("sim", history, active_system_name="D&D 5e"), "como funciona o combate no D&D 5e? sim")
+
+    def test_no_sources_response_names_the_system_and_offers_a_way_out(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["chamado-de-cthulhu-livro-basico.pdf", "DnD Livro do Jogador 5e.pdf"])
+        response = service._no_sources_response("regras de cthulhu", None)
+        self.assertEqual(response.expression, "exhausted")
+        self.assertIn("pergaminhos de Call of Cthulhu", response.answer)
+        self.assertIn("D&D 5e, Call of Cthulhu", response.answer)
+        self.assertIn("outro sistema", response.answer)
 
     def test_boardgame_capability_interception(self):
         service = bare_service()

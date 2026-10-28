@@ -6,6 +6,7 @@ __pycache__/
 env/
 venv/
 chroma_db/
+chroma_db_multilingual/
 docs/*.pdf
 ludopedia_regras.json
 .DS_Store

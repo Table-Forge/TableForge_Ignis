@@ -15,7 +15,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
-RUN python -c "from langchain_huggingface import HuggingFaceEmbeddings; HuggingFaceEmbeddings(model_name='all-MiniLM-L6-v2', model_kwargs={'device': 'cpu'})"
+ARG EMBEDDINGS_MODEL=all-MiniLM-L6-v2
+ENV EMBEDDINGS_MODEL=$EMBEDDINGS_MODEL
+RUN python -c "from langchain_huggingface import HuggingFaceEmbeddings; HuggingFaceEmbeddings(model_name='$EMBEDDINGS_MODEL', model_kwargs={'device': 'cpu'})"
+
+ARG PRELOAD_RERANKER=false
+ARG RERANKER_MODEL=cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
+RUN if [ "$PRELOAD_RERANKER" = "true" ]; then python -c "from sentence_transformers import CrossEncoder; CrossEncoder('$RERANKER_MODEL', device='cpu')"; fi
 
 ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
