@@ -43,7 +43,7 @@ jobs:
             --min-instances 1 \
             --add-volume name=chroma-storage,type=cloud-storage,bucket=tableforgeprod.firebasestorage.app,readonly=true \
             --add-volume-mount volume=chroma-storage,mount-path=/mnt/chroma_bucket \
-            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=true,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_TEMPERATURE=0.2,IGNIS_CONFIG_SECRET=${IGNIS_CONFIG_SECRET},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},IGNIS_API_KEY=${IGNIS_API_KEY}"
+            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,EMBEDDINGS_MODEL=intfloat/multilingual-e5-small,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=true,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_TEMPERATURE=0.2,IGNIS_CONFIG_SECRET=${IGNIS_CONFIG_SECRET},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},IGNIS_API_KEY=${IGNIS_API_KEY}"
 
       - name: Deploy Firebase Hosting Rewrite (Optional)
         continue-on-error: true

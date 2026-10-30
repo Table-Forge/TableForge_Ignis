@@ -11,11 +11,16 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 
 from services.embeddings import LOCAL_EMBEDDING_MODEL, passage_prompt_for  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ignis.reindex")
+logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+for noisy_logger in ("httpx", "httpcore", "sentence_transformers", "transformers", "urllib3"):
+    logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
 DOCUMENT_KEY = "chroma:document"
 DEFAULT_MODEL = "intfloat/multilingual-e5-small"
@@ -95,6 +100,14 @@ def source_allowed(source: str, include: List[str], exclude: List[str]) -> bool:
     return not any(source.startswith(prefix) for prefix in exclude)
 
 
+def load_model(model_class, model_name: str, device: str):
+    try:
+        return model_class(model_name, device=device, local_files_only=True)
+    except OSError:
+        logger.info("Modelo não está em cache, baixando do Hugging Face Hub.")
+        return model_class(model_name, device=device)
+
+
 def main() -> None:
     args = parse_args()
     source_db = Path(args.source_db)
@@ -109,7 +122,7 @@ def main() -> None:
     from sentence_transformers import SentenceTransformer
 
     logger.info("Carregando modelo %s (%s)", args.model, args.device)
-    model = SentenceTransformer(args.model, device=args.device)
+    model = load_model(SentenceTransformer, args.model, args.device)
     model.max_seq_length = args.max_seq_length
     prompt = passage_prompt_for(args.model)
 

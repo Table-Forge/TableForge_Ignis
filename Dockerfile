@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
-ARG EMBEDDINGS_MODEL=all-MiniLM-L6-v2
+ARG EMBEDDINGS_MODEL=intfloat/multilingual-e5-small
 ENV EMBEDDINGS_MODEL=$EMBEDDINGS_MODEL
 RUN python -c "from langchain_huggingface import HuggingFaceEmbeddings; HuggingFaceEmbeddings(model_name='$EMBEDDINGS_MODEL', model_kwargs={'device': 'cpu'})"
 
