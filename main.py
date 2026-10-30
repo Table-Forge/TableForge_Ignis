@@ -210,9 +210,15 @@ async def run_warm_up() -> None:
     try:
         await asyncio.to_thread(warm_up_service)
     except Exception as error:
-        logger.warning("Inicialização preliminar da IA com aviso: %s", error)
+        logger.error("Falha na inicialização da IA: %s", error, exc_info=True)
     finally:
         service_ready.set()
+
+
+def startup_status() -> str:
+    if peek_ai_service() is not None:
+        return "healthy"
+    return "failed" if service_ready.is_set() else "starting"
 
 
 async def ready_ai_service():
@@ -301,7 +307,7 @@ async def health_check() -> HealthResponse:
     service = peek_ai_service()
     chroma_ready = service is not None and service.vector_store is not None
     return HealthResponse(
-        status="healthy" if service is not None else "starting",
+        status=startup_status(),
         service="TableForge_Ignis",
         version="1.0.0",
         chroma_connected=chroma_ready,

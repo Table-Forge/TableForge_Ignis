@@ -59,6 +59,10 @@ jobs:
             if [ "$STATUS" = "healthy" ]; then
               exit 0
             fi
+            if [ "$STATUS" = "failed" ]; then
+              echo "A nova revisão falhou ao inicializar; veja os logs do Cloud Run."
+              exit 1
+            fi
             sleep 15
           done
           echo "A nova revisão não ficou saudável a tempo."

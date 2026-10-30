@@ -203,9 +203,16 @@ class WarmUpTests(unittest.TestCase):
         self.assertIn("aquecendo", response.json()["message"])
 
     def test_health_reports_starting_until_the_service_exists(self):
+        main.service_ready.clear()
         with patch.multiple(main, peek_ai_service=lambda: None):
             response = TestClient(main.app).get("/health")
         self.assertEqual(response.json()["status"], "starting")
+
+    def test_health_reports_failed_when_warm_up_ended_without_a_service(self):
+        main.service_ready.set()
+        with patch.multiple(main, peek_ai_service=lambda: None):
+            response = TestClient(main.app).get("/health")
+        self.assertEqual(response.json()["status"], "failed")
 
     def test_ask_proceeds_once_warm_up_finishes(self):
         service = FakeService()

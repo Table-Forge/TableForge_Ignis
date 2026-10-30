@@ -39,12 +39,13 @@ class ChromaSyncTests(unittest.TestCase):
         self.assertFalse(sync_chroma_from_bucket(self.mount, self.target))
         self.assertFalse(self.target.exists())
 
-    def test_large_files_are_copied_in_parallel_ranges(self):
+    def test_copy_file_writes_through_a_partial_file(self):
         source = self.root / "big.bin"
         payload = os.urandom(1_000_003)
         source.write_bytes(payload)
-        copy_file(source, self.target / "big.bin", workers=4, parallel_threshold=1024)
+        copy_file(source, self.target / "big.bin")
         self.assertEqual((self.target / "big.bin").read_bytes(), payload)
+        self.assertFalse((self.target / "big.bin.part").exists())
 
 
 if __name__ == "__main__":
