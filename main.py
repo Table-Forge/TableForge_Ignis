@@ -1,6 +1,6 @@
 import asyncio
 from collections import defaultdict, deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import json
 import logging
 import os
@@ -40,6 +40,7 @@ logger = logging.getLogger("ignis.main")
 
 REQUEST_DEADLINE_SECONDS = float(os.getenv("REQUEST_DEADLINE_SECONDS", "45"))
 STARTUP_WAIT_SECONDS = float(os.getenv("STARTUP_WAIT_SECONDS", "25"))
+HEALTH_MAX_WAIT_SECONDS = 240.0
 CHROMA_BUCKET_MOUNT = Path(os.getenv("CHROMA_BUCKET_MOUNT", "/mnt/chroma_bucket"))
 WARMING_UP_MESSAGE = "A forja ainda está aquecendo. Tente novamente em alguns instantes."
 service_ready = asyncio.Event()
@@ -301,9 +302,16 @@ async def scanner_shield_middleware(request: Request, call_next):
     status_code=status.HTTP_200_OK,
     tags=["Health"],
     summary="Verificação de saúde do microsserviço",
-    description="Retorna o estado operacional do serviço Ignis e a conectividade com o banco vetorial ChromaDB.",
+    description=(
+        "Retorna o estado operacional do serviço Ignis e a conectividade com o banco vetorial ChromaDB. "
+        "Com `?wait=<segundos>` a resposta aguarda o fim da inicialização (máximo de 240 s), "
+        "mantendo a instância com CPU alocada enquanto o índice é copiado."
+    ),
 )
-async def health_check() -> HealthResponse:
+async def health_check(wait: float = 0) -> HealthResponse:
+    if wait > 0 and not service_ready.is_set():
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(service_ready.wait(), min(wait, HEALTH_MAX_WAIT_SECONDS))
     service = peek_ai_service()
     chroma_ready = service is not None and service.vector_store is not None
     return HealthResponse(

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -193,7 +194,9 @@ class WarmUpTests(unittest.TestCase):
         env = patch.dict(os.environ, {"IGNIS_API_KEY": "", "RATE_LIMIT_PER_USER_MINUTE": "1000", "RATE_LIMIT_PER_IP_MINUTE": "1000"})
         env.start()
         self.addCleanup(env.stop)
-        self.addCleanup(main.service_ready.clear)
+        fresh_event = patch.object(main, "service_ready", asyncio.Event())
+        fresh_event.start()
+        self.addCleanup(fresh_event.stop)
 
     def test_ask_answers_503_while_the_service_is_still_warming_up(self):
         main.service_ready.clear()
@@ -207,6 +210,22 @@ class WarmUpTests(unittest.TestCase):
         with patch.multiple(main, peek_ai_service=lambda: None):
             response = TestClient(main.app).get("/health")
         self.assertEqual(response.json()["status"], "starting")
+
+    def test_health_wait_holds_the_request_while_still_warming_up(self):
+        main.service_ready.clear()
+        started = time.perf_counter()
+        with patch.multiple(main, peek_ai_service=lambda: None):
+            response = TestClient(main.app).get("/health", params={"wait": 0.3})
+        self.assertGreaterEqual(time.perf_counter() - started, 0.3)
+        self.assertEqual(response.json()["status"], "starting")
+
+    def test_health_wait_returns_immediately_once_ready(self):
+        main.service_ready.set()
+        started = time.perf_counter()
+        with patch.multiple(main, peek_ai_service=lambda: FakeService()):
+            response = TestClient(main.app).get("/health", params={"wait": 5})
+        self.assertLess(time.perf_counter() - started, 1.0)
+        self.assertEqual(response.json()["status"], "healthy")
 
     def test_health_reports_failed_when_warm_up_ended_without_a_service(self):
         main.service_ready.set()

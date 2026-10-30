@@ -52,10 +52,10 @@ jobs:
           CANDIDATE_URL=$(gcloud run services describe tableforge-ignis \
             --project tableforgeprod --region us-central1 --format=json \
             | python3 -c "import json,sys; print(next(t['url'] for t in json.load(sys.stdin)['status']['traffic'] if t.get('tag') == 'candidate'))")
-          echo "Aguardando $CANDIDATE_URL/health"
-          for attempt in $(seq 1 40); do
-            STATUS=$(curl -s --max-time 60 "$CANDIDATE_URL/health" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status', ''))" 2>/dev/null || echo "unreachable")
-            echo "[$attempt/40] status=$STATUS"
+          echo "Aguardando $CANDIDATE_URL/health (a instância só recebe CPU enquanto há requisição em andamento)"
+          for attempt in $(seq 1 8); do
+            STATUS=$(curl -s --max-time 290 "$CANDIDATE_URL/health?wait=240" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status', ''))" 2>/dev/null || echo "unreachable")
+            echo "[$attempt/8] $(date -u +%H:%M:%S) status=$STATUS"
             if [ "$STATUS" = "healthy" ]; then
               exit 0
             fi
@@ -63,7 +63,7 @@ jobs:
               echo "A nova revisão falhou ao inicializar; veja os logs do Cloud Run."
               exit 1
             fi
-            sleep 15
+            sleep 5
           done
           echo "A nova revisão não ficou saudável a tempo."
           exit 1
