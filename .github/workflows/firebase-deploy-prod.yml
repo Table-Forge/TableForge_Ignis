@@ -43,7 +43,31 @@ jobs:
             --min-instances 1 \
             --add-volume name=chroma-storage,type=cloud-storage,bucket=tableforgeprod.firebasestorage.app,readonly=true \
             --add-volume-mount volume=chroma-storage,mount-path=/mnt/chroma_bucket \
-            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,EMBEDDINGS_MODEL=intfloat/multilingual-e5-small,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=true,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_TEMPERATURE=0.2,IGNIS_CONFIG_SECRET=${IGNIS_CONFIG_SECRET},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},IGNIS_API_KEY=${IGNIS_API_KEY}"
+            --no-traffic \
+            --tag candidate \
+            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_BUCKET_MOUNT=/mnt/chroma_bucket,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,EMBEDDINGS_MODEL=intfloat/multilingual-e5-small,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=true,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_TEMPERATURE=0.2,IGNIS_CONFIG_SECRET=${IGNIS_CONFIG_SECRET},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},IGNIS_API_KEY=${IGNIS_API_KEY}"
+
+      - name: Wait for the new revision to warm up
+        run: |
+          CANDIDATE_URL=$(gcloud run services describe tableforge-ignis \
+            --project tableforgeprod --region us-central1 --format=json \
+            | python3 -c "import json,sys; print(next(t['url'] for t in json.load(sys.stdin)['status']['traffic'] if t.get('tag') == 'candidate'))")
+          echo "Aguardando $CANDIDATE_URL/health"
+          for attempt in $(seq 1 40); do
+            STATUS=$(curl -s --max-time 60 "$CANDIDATE_URL/health" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status', ''))" 2>/dev/null || echo "unreachable")
+            echo "[$attempt/40] status=$STATUS"
+            if [ "$STATUS" = "healthy" ]; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "A nova revisão não ficou saudável a tempo."
+          exit 1
+
+      - name: Shift traffic to the new revision
+        run: |
+          gcloud run services update-traffic tableforge-ignis \
+            --project tableforgeprod --region us-central1 --to-latest
 
       - name: Deploy Firebase Hosting Rewrite (Optional)
         continue-on-error: true

@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import os
+from pathlib import Path
 import secrets
 import time
 from typing import AsyncGenerator, Deque, Dict, Optional, Tuple, List
@@ -27,6 +28,7 @@ from models.schemas import (
 )
 from services.provider_catalog import PROVIDER_CATALOG
 from services.ai_service import NoProviderConfiguredError, get_ai_service, peek_ai_service
+from services.chroma_sync import sync_chroma_from_bucket
 
 load_dotenv(override=True)
 
@@ -37,6 +39,10 @@ logging.basicConfig(
 logger = logging.getLogger("ignis.main")
 
 REQUEST_DEADLINE_SECONDS = float(os.getenv("REQUEST_DEADLINE_SECONDS", "45"))
+STARTUP_WAIT_SECONDS = float(os.getenv("STARTUP_WAIT_SECONDS", "25"))
+CHROMA_BUCKET_MOUNT = Path(os.getenv("CHROMA_BUCKET_MOUNT", "/mnt/chroma_bucket"))
+WARMING_UP_MESSAGE = "A forja ainda está aquecendo. Tente novamente em alguns instantes."
+service_ready = asyncio.Event()
 
 TIMEOUT_MESSAGE = "A forja demorou mais do que o esperado para responder. Tente novamente em instantes."
 FAILURE_MESSAGE = "As chamas da forja vacilaram ao consultar os compêndios. Tente novamente em instantes."
@@ -193,6 +199,33 @@ def resolve_swagger_prefix() -> Optional[str]:
     return f"/{raw_prefix}"
 
 
+def warm_up_service() -> None:
+    chroma_dir = Path(os.getenv("CHROMA_DB_DIR", str(Path(__file__).resolve().parent / "chroma_db")))
+    sync_chroma_from_bucket(CHROMA_BUCKET_MOUNT, chroma_dir)
+    service = get_ai_service()
+    logger.info("Mestre da Forja (Ignis) pronto. Vetores em: %s", service.chroma_dir.resolve())
+
+
+async def run_warm_up() -> None:
+    try:
+        await asyncio.to_thread(warm_up_service)
+    except Exception as error:
+        logger.warning("Inicialização preliminar da IA com aviso: %s", error)
+    finally:
+        service_ready.set()
+
+
+async def ready_ai_service():
+    service = peek_ai_service()
+    if service is not None:
+        return service
+    try:
+        await asyncio.wait_for(service_ready.wait(), STARTUP_WAIT_SECONDS)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=WARMING_UP_MESSAGE) from exc
+    return get_ai_service()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     port = os.getenv("PORT", "8000")
@@ -200,14 +233,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("🔥 Inicializando o microsserviço TableForge_Ignis...")
     if swagger_path:
         logger.info("📖 Swagger UI disponível em: http://localhost:%s%s/index.html", port, swagger_path)
-    try:
-        service = get_ai_service()
-        logger.info(
-            "Mestre da Forja (Ignis) pronto. Vetores em: %s",
-            service.chroma_dir.resolve(),
-        )
-    except Exception as error:
-        logger.warning("Inicialização preliminar da IA com aviso: %s", error)
+    app.state.warm_up_task = asyncio.create_task(run_warm_up())
     yield
     logger.info("Encerrando o microsserviço TableForge_Ignis.")
 
@@ -303,7 +329,7 @@ def resolve_client_source(payload: AskIgnisRequest, request: Request) -> str:
     dependencies=[Depends(verify_ignis_api_key)],
 )
 async def get_ignis_config() -> IgnisConfig:
-    service = get_ai_service()
+    service = await ready_ai_service()
     await service.arefresh_config()
     return service.get_config()
 
@@ -317,7 +343,7 @@ async def get_ignis_config() -> IgnisConfig:
     dependencies=[Depends(verify_ignis_api_key)],
 )
 async def update_ignis_config(config: IgnisConfig) -> IgnisConfig:
-    service = get_ai_service()
+    service = await ready_ai_service()
     await service.arefresh_config()
     try:
         return await asyncio.to_thread(service.update_config, config)
@@ -408,7 +434,7 @@ ASK_IGNIS_ERROR_RESPONSES = {
 )
 async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnisResponse:
     user_identifier, client_source = admit_ask_request(payload, http_request, "/ask-ignis")
-    service = get_ai_service()
+    service = await ready_ai_service()
 
     try:
         return await asyncio.wait_for(
@@ -462,7 +488,7 @@ async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnis
 )
 async def ask_ignis_stream(payload: AskIgnisRequest, http_request: Request) -> StreamingResponse:
     user_identifier, client_source = admit_ask_request(payload, http_request, "/ask-ignis/stream")
-    service = get_ai_service()
+    service = await ready_ai_service()
 
     async def event_source() -> AsyncGenerator[str, None]:
         try:

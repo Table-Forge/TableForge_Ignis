@@ -186,3 +186,30 @@ class AskEndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarmUpTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {"IGNIS_API_KEY": "", "RATE_LIMIT_PER_USER_MINUTE": "1000", "RATE_LIMIT_PER_IP_MINUTE": "1000"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(main.service_ready.clear)
+
+    def test_ask_answers_503_while_the_service_is_still_warming_up(self):
+        main.service_ready.clear()
+        with patch.multiple(main, peek_ai_service=lambda: None, STARTUP_WAIT_SECONDS=0.01):
+            response = TestClient(main.app).post("/ask-ignis", json={"question": "regras de combate"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("aquecendo", response.json()["message"])
+
+    def test_health_reports_starting_until_the_service_exists(self):
+        with patch.multiple(main, peek_ai_service=lambda: None):
+            response = TestClient(main.app).get("/health")
+        self.assertEqual(response.json()["status"], "starting")
+
+    def test_ask_proceeds_once_warm_up_finishes(self):
+        service = FakeService()
+        main.service_ready.set()
+        with patch.multiple(main, peek_ai_service=lambda: None, get_ai_service=lambda: service):
+            response = TestClient(main.app).post("/ask-ignis", json={"question": "regras de combate"})
+        self.assertEqual(response.status_code, 200)
