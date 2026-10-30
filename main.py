@@ -29,6 +29,7 @@ from models.schemas import (
 from services.provider_catalog import PROVIDER_CATALOG
 from services.ai_service import NoProviderConfiguredError, get_ai_service, peek_ai_service
 from services.chroma_sync import sync_chroma_from_bucket
+from services.version import IGNIS_VERSION, build_id
 
 load_dotenv(override=True)
 
@@ -250,7 +251,7 @@ swagger_docs_url = f"{swagger_prefix}/index.html" if swagger_prefix else None
 
 app = FastAPI(
     title="TableForge Ignis AI",
-    version="1.0.0",
+    version=IGNIS_VERSION,
     description=SWAGGER_DESCRIPTION,
     openapi_tags=OPENAPI_TAGS,
     docs_url=swagger_docs_url,
@@ -317,7 +318,8 @@ async def health_check(wait: float = 0) -> HealthResponse:
     return HealthResponse(
         status=startup_status(),
         service="TableForge_Ignis",
-        version="1.0.0",
+        version=IGNIS_VERSION,
+        build=build_id(),
         chroma_connected=chroma_ready,
     )
 

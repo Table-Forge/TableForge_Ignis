@@ -594,3 +594,36 @@ class ConversationalIntelligenceTests(unittest.TestCase):
         self.assertIsNotNone(response)
         self.assertIn("D&D 5e", response.answer)
         self.assertEqual(response.expression, "focused")
+
+
+class VersionInterceptTests(unittest.TestCase):
+    def service(self) -> IgnisAIService:
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf", "chamado-de-cthulhu-livro-basico.pdf"])
+        service.llm_chain_spec = []
+        service.model = "gemini-2.5-flash"
+        return service
+
+    def test_panel_gets_version_build_and_catalog_counts(self):
+        service = self.service()
+        with patch.dict(os.environ, {"GIT_SHA": "8f94a0d1234567", "EMBEDDINGS_MODEL": "intfloat/multilingual-e5-small"}):
+            response = service._check_conversational_intercept("qual a sua versão, Ignis?", None, is_panel=True)
+        self.assertIsNotNone(response)
+        self.assertIn("versão 1.1.0 (build 8f94a0d)", response.answer)
+        self.assertIn("multilingual-e5-small", response.answer)
+        self.assertIn("2 sistemas de RPG", response.answer)
+
+    def test_version_question_is_not_intercepted_outside_the_panel(self):
+        service = self.service()
+        self.assertIsNone(service._check_conversational_intercept("qual a sua versão?", None))
+        self.assertIsNone(service._check_conversational_intercept("qual a sua versão?", None, is_panel=False))
+
+    def test_rule_edition_questions_are_not_mistaken_for_version_requests(self):
+        service = self.service()
+        for question in (
+            "qual a diferença da versão 2014 para a versão 2024 do D&D?",
+            "na versão 2024 como funciona o descanso?",
+            "qual a versão mais nova de Tormenta?",
+        ):
+            response = service._check_conversational_intercept(question, None, is_panel=True)
+            self.assertNotIn("versão 1.1.0", response.answer if response else "", question)

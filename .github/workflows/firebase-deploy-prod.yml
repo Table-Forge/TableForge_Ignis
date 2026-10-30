@@ -27,6 +27,7 @@ jobs:
           IGNIS_API_KEY: ${{ secrets.IGNIS_API_KEY }}
           IGNIS_CONFIG_SECRET: ${{ secrets.IGNIS_CONFIG_SECRET }}
           SWAGGER_ROUTE_PREFIX: ${{ vars.SWAGGER_ROUTE_PREFIX || 'swagger' }}
+          GIT_SHA: ${{ github.sha }}
         run: |
           gcloud run deploy tableforge-ignis \
             --source . \
@@ -45,7 +46,7 @@ jobs:
             --add-volume-mount volume=chroma-storage,mount-path=/mnt/chroma_bucket \
             --no-traffic \
             --tag candidate \
-            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_BUCKET_MOUNT=/mnt/chroma_bucket,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,EMBEDDINGS_MODEL=intfloat/multilingual-e5-small,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=true,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_TEMPERATURE=0.2,IGNIS_CONFIG_SECRET=${IGNIS_CONFIG_SECRET},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},IGNIS_API_KEY=${IGNIS_API_KEY}"
+            --set-env-vars "CHROMA_DB_DIR=/app/chroma_db,CHROMA_BUCKET_MOUNT=/mnt/chroma_bucket,CHROMA_COLLECTION_NAME=tableforge_rules,DOCS_DIR=/app/docs,EMBEDDINGS_PROVIDER=local,EMBEDDINGS_MODEL=intfloat/multilingual-e5-small,IGNIS_CONFIG_GCS_URI=gs://tableforgeprod.firebasestorage.app/ignis/ignis_config.json,CONFIG_REFRESH_SECONDS=30,ENABLE_WEB_SEARCH=true,ENABLE_DUCKDUCKGO_SEARCH=true,EXTERNAL_SEARCH_TIMEOUT_SECONDS=3,LLM_TIMEOUT_SECONDS=30,REQUEST_DEADLINE_SECONDS=45,UVICORN_WORKERS=1,GEMINI_TEMPERATURE=0.2,IGNIS_CONFIG_SECRET=${IGNIS_CONFIG_SECRET},SWAGGER_ROUTE_PREFIX=${SWAGGER_ROUTE_PREFIX},IGNIS_API_KEY=${IGNIS_API_KEY},GIT_SHA=${GIT_SHA}"
 
       - name: Wait for the new revision to warm up
         run: |

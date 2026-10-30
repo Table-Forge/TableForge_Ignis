@@ -239,3 +239,16 @@ class WarmUpTests(unittest.TestCase):
         with patch.multiple(main, peek_ai_service=lambda: None, get_ai_service=lambda: service):
             response = TestClient(main.app).post("/ask-ignis", json={"question": "regras de combate"})
         self.assertEqual(response.status_code, 200)
+
+
+class HealthVersionTests(unittest.TestCase):
+    def test_health_exposes_version_and_short_build(self):
+        with patch.multiple(main, peek_ai_service=lambda: FakeService()), patch.dict(os.environ, {"GIT_SHA": "8f94a0d1234567"}):
+            payload = TestClient(main.app).get("/health").json()
+        self.assertEqual(payload["version"], main.IGNIS_VERSION)
+        self.assertEqual(payload["build"], "8f94a0d")
+
+    def test_health_build_is_null_without_git_sha(self):
+        with patch.multiple(main, peek_ai_service=lambda: FakeService()), patch.dict(os.environ, {"GIT_SHA": ""}):
+            payload = TestClient(main.app).get("/health").json()
+        self.assertIsNone(payload["build"])

@@ -31,10 +31,11 @@ from models.schemas import (
     IgnisTopic,
 )
 from services.config_store import ConfigStore
-from services.embeddings import build_embeddings
+from services.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
 from services.external_search import fetch_external_docs
 from services.provider_catalog import PROVIDER_NAMES
 from services.game_index import GameTitleIndex, boardgame_filter, load_source_records
+from services.version import IGNIS_VERSION, build_id
 from services.query_router import QueryRouter, RouteDecision
 from services.reranker import Reranker, build_reranker, cap_per_source
 from services.secret_box import SecretBox
@@ -423,6 +424,10 @@ def env_flag(name: str, default: bool) -> bool:
     return os.getenv(name, "true" if default else "false").strip().lower() in ("true", "1", "yes")
 
 
+def is_panel_source(client_source: object) -> bool:
+    return str(client_source).strip().lower() == "panel"
+
+
 def strip_accents(text: str) -> str:
     normalized = unicodedata.normalize("NFKD", text)
     return "".join(char for char in normalized if not unicodedata.combining(char))
@@ -562,6 +567,14 @@ SYSTEM_LIST_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+VERSION_QUESTION_PATTERN = re.compile(
+    r"\b(?:qual|que|quais|me\s+(?:diz|diga|fala|informa|mostra)|informa|mostra|sua|tua|atual|build)\b.*?\bvers(?:ao|oes)\b"
+    r"|\bvers(?:ao|oes)\b.*?\b(?:ignis|forja|atual|voce|vc|sua|tua|instalada|implantada|rodando)\b"
+    r"|\bbuild\b.*?\b(?:ignis|forja|atual|voce|vc)\b",
+    re.IGNORECASE,
+)
+EDITION_VERSION_PATTERN = re.compile(r"\bvers(?:ao|oes)\s+(?:de\s+|d[oa]\s+)?(?:\d{4}|\d+(?:\.\d+)?\s*(?:e|ed|edicao)|classica|revisada|antiga|nova)\b", re.IGNORECASE)
+
 CONFIRMATION_REPLY_PATTERN = re.compile(
     r"^(?:sim|nao|isso(?:\s+mesmo)?|exato|exatamente|claro|pode(?:\s+ser)?|ok|beleza|certo|"
     r"[oa]s?\s+(?:primeir|segund|terceir|ultim)[oa]s?(?:\s+opcao)?|ess[ea]|aquel[ea])[\s!.,]*$",
@@ -576,6 +589,7 @@ NEGATION_OPENER = "Entendido, viajante! Peço perdão pelas faíscas precipitada
 BOARDGAME_OPENER = "O calor da bigorna e o tinir dos peões sobre o tabuleiro são velhos conhecidos da minha forja!"
 CHARACTER_CREATION_OPENER = "Forjar um novo personagem é uma das tarefas mais nobres da minha bigorna, viajante!"
 SYSTEM_LIST_OPENER = "As brasas da minha forja guardam compêndios de vários sistemas de RPG, viajante!"
+VERSION_OPENER = "Os registros da minha forja estão gravados na bigorna, viajante!"
 CLARIFICATION_OPENERS = (AMBIGUOUS_OPENER, NEGATION_OPENER, BOARDGAME_OPENER, CHARACTER_CREATION_OPENER, SYSTEM_LIST_OPENER)
 
 EXPLICIT_PLATFORM_PATTERN = re.compile(r"\b(?:tableforge|table\s*forge|plataforma|aplicativo|app|painel|site)\b", re.IGNORECASE)
@@ -650,6 +664,40 @@ def last_substantive_user_turn(history: List[ChatTurn]) -> str:
         if not is_short and COREFERENCE_PATTERN.search(normalized) is None and CONFIRMATION_REPLY_PATTERN.match(normalized.strip()) is None:
             return text
     return user_turns[-1] if user_turns else ""
+
+
+def is_version_question(normalized_question: str) -> bool:
+    if EDITION_VERSION_PATTERN.search(normalized_question):
+        return False
+    return VERSION_QUESTION_PATTERN.search(normalized_question) is not None
+
+
+def build_version_response(
+    version: str,
+    build: Optional[str],
+    llm_model: Optional[str],
+    embeddings_model: str,
+    system_count: int,
+    game_title_count: int,
+) -> AskIgnisResponse:
+    build_text = f" (build {build})" if build else ""
+    paragraph1 = f"{VERSION_OPENER} Esta forja roda a versão {version}{build_text} do Ignis."
+    paragraph2 = (
+        f"Modelo de linguagem ativo: {llm_model or 'nenhum provedor configurado'}. "
+        f"Embeddings: {embeddings_model}. "
+        f"Compêndios indexados: {system_count} sistemas de RPG e {game_title_count} títulos de jogos de tabuleiro."
+    )
+    paragraph3 = "Se precisar conferir a compatibilidade com o Painel ou com o app, compare esta versão com a mais recente publicada."
+    return AskIgnisResponse(
+        answer=f"{paragraph1}\n\n{paragraph2}\n\n{paragraph3}",
+        expression="confident",
+        segments=[
+            SpeechSegment(expression="confident", text=paragraph1),
+            SpeechSegment(expression="focused-on-paper", text=paragraph2),
+            SpeechSegment(expression="wink", text=paragraph3),
+        ],
+        source_documents=[],
+    )
 
 
 def build_system_list_response(system_names: List[str]) -> AskIgnisResponse:
@@ -1392,9 +1440,13 @@ class IgnisAIService:
         question: str,
         history: Optional[List[ChatTurn]],
         topic: Optional[IgnisTopic] = None,
+        is_panel: bool = False,
     ) -> Optional[AskIgnisResponse]:
         normalized = strip_accents(question.lower())
         direct_game = self._active_game_index.find_in_text(question) or extract_game_from_text(question, USER_GAME_PATTERNS)
+
+        if is_panel and is_version_question(normalized) and not direct_game and self._active_system_catalog.detect(question) is None:
+            return self._version_response()
 
         if BOARDGAME_CAPABILITY_PATTERN.search(normalized) and not direct_game:
             return build_boardgame_capability_response()
@@ -1502,7 +1554,7 @@ class IgnisAIService:
         topic: Optional[IgnisTopic] = None,
     ) -> Tuple[Optional[str], List[SourceDocument], IgnisTopic]:
         await self.arefresh_config()
-        is_panel = str(client_source).strip().lower() == "panel"
+        is_panel = is_panel_source(client_source)
         logger.info(
             "Consulta recebida para o Ignis. Usuário: %s | Origem: %s | Histórico: %d | Pergunta: %s",
             user_id,
@@ -1571,8 +1623,24 @@ class IgnisAIService:
             topic=topic or IgnisTopic(),
         )
 
-    def _intercept_with_topic(self, question: str, history: Optional[List[ChatTurn]], topic: Optional[IgnisTopic]) -> Optional[AskIgnisResponse]:
-        intercept = self._check_conversational_intercept(question, history, topic)
+    def _version_response(self) -> AskIgnisResponse:
+        return build_version_response(
+            version=IGNIS_VERSION,
+            build=build_id(),
+            llm_model=self.llm_chain_spec[0].label if self.llm_chain_spec else getattr(self, "model", None),
+            embeddings_model=os.getenv("EMBEDDINGS_MODEL", LOCAL_EMBEDDING_MODEL),
+            system_count=len(self._active_system_catalog.available_systems()),
+            game_title_count=self._active_game_index.title_count,
+        )
+
+    def _intercept_with_topic(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic],
+        is_panel: bool = False,
+    ) -> Optional[AskIgnisResponse]:
+        intercept = self._check_conversational_intercept(question, history, topic, is_panel=is_panel)
         if intercept is None:
             return None
         active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
@@ -1622,7 +1690,7 @@ class IgnisAIService:
         self._ensure_provider()
         started_at = time.perf_counter()
 
-        intercept = self._intercept_with_topic(question, history, topic)
+        intercept = self._intercept_with_topic(question, history, topic, is_panel=is_panel_source(client_source))
         if intercept is not None:
             self._log_timing(user_id, started_at, 0, 0, 0)
             return intercept
@@ -1649,7 +1717,7 @@ class IgnisAIService:
         self._ensure_provider()
         started_at = time.perf_counter()
 
-        intercept = self._intercept_with_topic(question, history, topic)
+        intercept = self._intercept_with_topic(question, history, topic, is_panel=is_panel_source(client_source))
         if intercept is not None:
             yield "sources", []
             yield "expression", {"expression": intercept.expression}
