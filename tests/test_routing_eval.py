@@ -7,6 +7,7 @@ from services.ai_service import (
     AMBIGUOUS_OPENER,
     BOARDGAME_OPENER,
     CHARACTER_CREATION_OPENER,
+    GAME_LOOKUP_OPENER,
     NEGATION_OPENER,
     SYSTEM_LIST_OPENER,
     IgnisAIService,
@@ -24,6 +25,7 @@ INTERCEPT_NAMES = {
     BOARDGAME_OPENER: "boardgame",
     CHARACTER_CREATION_OPENER: "character_creation",
     SYSTEM_LIST_OPENER: "system_list",
+    GAME_LOOKUP_OPENER: "game_lookup",
 }
 
 CATALOG_SOURCES = [
@@ -40,6 +42,8 @@ GAME_RECORDS = [
     SourceRecord("ludopedia_1", "CATAN (The Settlers of Catan) - Regras oficiais", "Regras"),
     SourceRecord("ludopedia_2", "Terraforming Mars - Manual em português", "Regras"),
     SourceRecord("ludopedia_3", "Alien: Fate of the Nostromo - Manual em Português", "Regras"),
+    SourceRecord("ludopedia_4", "The Elder Scrolls V: Skyrim – The Adventure Game - Livro de Regras - INGLES", "Regras"),
+    SourceRecord("ludopedia_5", "The Elder Scrolls V: Skyrim – The Adventure Game - Tutorial PT-BR", "Regras"),
 ]
 
 DEFAULT_EXPECTATION = {"casual": False, "intercept": None, "system": None, "game": None, "negated": None, "platform": False}

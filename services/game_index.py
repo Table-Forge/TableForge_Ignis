@@ -10,6 +10,8 @@ BOARDGAME_SOURCE_PREFIX = "ludopedia_"
 BOARDGAME_CATEGORIES = ["Regras", "Regras Traduzidas"]
 MIN_TITLE_LENGTH = 4
 MIN_ALIAS_LENGTH = 5
+MIN_PARTIAL_WORD_LENGTH = 5
+MAX_PARTIAL_MATCHES = 12
 FUZZY_TITLE_CUTOFF = 0.86
 
 GENERIC_TITLE_WORDS = {
@@ -19,8 +21,14 @@ GENERIC_TITLE_WORDS = {
     "turno", "rodada", "pontos", "vitoria", "expansao", "edicao", "classico", "familia", "party", "quiz",
 }
 
+PARTIAL_STOP_WORDS = GENERIC_TITLE_WORDS | {
+    "quais", "quantos", "sobre", "tabuleiro", "boardgame", "boardgames", "games", "board", "manuais", "livro",
+    "livros", "partida", "jogar", "jogamos", "conhece", "existe", "existem", "ignis", "forja", "mestre",
+    "personagem", "personagens", "ficha", "fichas", "funciona", "preparacao", "pontuacao", "versao", "ingles",
+}
+
 GAME_CUE_PATTERN = re.compile(
-    r"\b(?:jogo|jogos|boardgame|boardgames|board\s*games?|tabuleiro|manual|regras|joga|jogar|jogamos|cartas|partida|expansao)\b"
+    r"\b(?:jogo|jogos|jogadores|boardgame|boardgames|board\s*games?|tabuleiro|manual|regras|joga|jogar|jogamos|cartas|partida|expansao)\b"
 )
 
 
@@ -66,6 +74,7 @@ class GameTitleIndex:
     def __init__(self, records: Iterable[SourceRecord]) -> None:
         self._sources_by_key: Dict[str, List[str]] = {}
         self._display_by_key: Dict[str, str] = {}
+        self._full_title_keys: List[str] = []
         for record in records:
             if not record.source.startswith(BOARDGAME_SOURCE_PREFIX) or not record.book_title:
                 continue
@@ -74,6 +83,8 @@ class GameTitleIndex:
                 key = normalize_title(name)
                 if not self._is_indexable(key) or (name != display and len(key) < MIN_ALIAS_LENGTH):
                     continue
+                if key not in self._sources_by_key and name == display:
+                    self._full_title_keys.append(key)
                 self._sources_by_key.setdefault(key, []).append(record.source)
                 self._display_by_key.setdefault(key, name)
         self._keys_by_length = sorted(self._sources_by_key, key=len, reverse=True)
@@ -100,6 +111,14 @@ class GameTitleIndex:
     def title_count(self) -> int:
         return len(self._sources_by_key)
 
+    def search(self, term: str, limit: int = MAX_PARTIAL_MATCHES) -> List[str]:
+        needle = normalize_title(term)
+        if len(needle) < MIN_PARTIAL_WORD_LENGTH or needle in PARTIAL_STOP_WORDS:
+            return []
+        matches = [key for key in self._full_title_keys if f" {needle} " in f" {key} "]
+        matches.sort(key=lambda key: (len(key), key))
+        return [self._display_by_key[key] for key in matches[:limit]]
+
     def find_in_text(self, text: str) -> Optional[str]:
         normalized = f" {normalize_title(text)} "
         has_cue = GAME_CUE_PATTERN.search(normalized) is not None
@@ -108,6 +127,17 @@ class GameTitleIndex:
                 continue
             if " " in key or has_cue:
                 return self._display_by_key[key]
+        if has_cue:
+            return self._find_partial_in_text(normalized)
+        return None
+
+    def _find_partial_in_text(self, normalized: str) -> Optional[str]:
+        for word in normalized.split():
+            if len(word) < MIN_PARTIAL_WORD_LENGTH or word in PARTIAL_STOP_WORDS:
+                continue
+            matches = self.search(word, limit=MAX_PARTIAL_MATCHES + 1)
+            if 0 < len(matches) <= MAX_PARTIAL_MATCHES:
+                return word.capitalize()
         return None
 
     def resolve(self, title: str) -> Optional[str]:
@@ -115,12 +145,20 @@ class GameTitleIndex:
         if key in self._display_by_key:
             return self._display_by_key[key]
         matches = get_close_matches(key, self._keys_by_length, n=1, cutoff=FUZZY_TITLE_CUTOFF)
-        return self._display_by_key[matches[0]] if matches else None
+        if matches:
+            return self._display_by_key[matches[0]]
+        return title if self.search(title) else None
 
     def sources_for(self, title: Optional[str]) -> List[str]:
         if not title:
             return []
-        return list(self._sources_by_key.get(normalize_title(title), []))
+        key = normalize_title(title)
+        if key in self._sources_by_key:
+            return list(self._sources_by_key[key])
+        sources: List[str] = []
+        for match in self.search(title):
+            sources.extend(self._sources_by_key[normalize_title(match)])
+        return sources
 
     def filter_for(self, title: Optional[str]) -> Optional[dict]:
         resolved = self.resolve(title) if title else None

@@ -34,7 +34,7 @@ from services.config_store import ConfigStore
 from services.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
 from services.external_search import fetch_external_docs
 from services.provider_catalog import PROVIDER_NAMES
-from services.game_index import GameTitleIndex, boardgame_filter, load_source_records
+from services.game_index import MAX_PARTIAL_MATCHES, GameTitleIndex, boardgame_filter, load_source_records
 from services.version import IGNIS_VERSION, build_id
 from services.query_router import QueryRouter, RouteDecision
 from services.reranker import Reranker, build_reranker, cap_per_source
@@ -590,9 +590,25 @@ BOARDGAME_OPENER = "O calor da bigorna e o tinir dos peões sobre o tabuleiro s�
 CHARACTER_CREATION_OPENER = "Forjar um novo personagem é uma das tarefas mais nobres da minha bigorna, viajante!"
 SYSTEM_LIST_OPENER = "As brasas da minha forja guardam compêndios de vários sistemas de RPG, viajante!"
 VERSION_OPENER = "Os registros da minha forja estão gravados na bigorna, viajante!"
-CLARIFICATION_OPENERS = (AMBIGUOUS_OPENER, NEGATION_OPENER, BOARDGAME_OPENER, CHARACTER_CREATION_OPENER, SYSTEM_LIST_OPENER)
+GAME_LOOKUP_OPENER = "Vasculhei as prateleiras da minha forja, viajante!"
+CLARIFICATION_OPENERS = (
+    AMBIGUOUS_OPENER,
+    NEGATION_OPENER,
+    BOARDGAME_OPENER,
+    CHARACTER_CREATION_OPENER,
+    SYSTEM_LIST_OPENER,
+    GAME_LOOKUP_OPENER,
+)
 
 EXPLICIT_PLATFORM_PATTERN = re.compile(r"\b(?:tableforge|table\s*forge|plataforma|aplicativo|app|painel|site)\b", re.IGNORECASE)
+
+GAME_LOOKUP_PATTERN = re.compile(
+    r"\b(?:quais|que|quantos|tem|sabe|conhece|guarda|lista|liste|existe|existem)\b.*?"
+    r"\b(?:boardgames?|board\s*games?|jogos?(?:\s+de\s+tabuleiro)?|manua(?:l|is)|titulos?)\b\s+"
+    r"(?:de|do|da|dos|das|sobre)\s+(?P<term>[a-z0-9][a-z0-9 ]{2,40}?)"
+    r"(?=\s+(?:vc|voce|tu|que|q|ai|a[ií]|tem|sabe|conhece|guarda|existe|existem)\b|[?!.,]|$)",
+    re.IGNORECASE,
+)
 
 BOARDGAME_CAPABILITY_PATTERN = re.compile(
     r"\b(?:sabe|conhece|tem|guarda|entende|quais|que)\b.*?\b(?:boardgames?|board\s*games?|jogos?\s+de\s+tabuleiro)\b",
@@ -775,6 +791,47 @@ def build_negation_correction_response(rejected_system_name: str) -> AskIgnisRes
         segments=[
             SpeechSegment(expression="wink", text=paragraph1),
             SpeechSegment(expression="focused", text=paragraph2),
+        ],
+        source_documents=[],
+    )
+
+
+def extract_game_lookup_term(normalized_question: str) -> Optional[str]:
+    match = GAME_LOOKUP_PATTERN.search(normalized_question)
+    if not match:
+        return None
+    term = match.group("term").strip()
+    return term if len(term) >= 3 else None
+
+
+def build_game_lookup_response(
+    term: str,
+    titles: List[str],
+    truncated: bool = False,
+    rpg_system_name: Optional[str] = None,
+) -> AskIgnisResponse:
+    label = term.strip().title()
+    rpg_note = f" Também guardo o compêndio do RPG {rpg_system_name}." if rpg_system_name else ""
+    if titles:
+        paragraph1 = f"{GAME_LOOKUP_OPENER} Sobre {label}, guardo os manuais destes jogos de tabuleiro:"
+        paragraph2 = "\n".join(f"- {title}" for title in titles)
+        if truncated:
+            paragraph2 += "\n- ...e outros títulos; se não achar o seu aqui, diga o nome completo do jogo."
+        paragraph3 = f"{rpg_note.strip()} " if rpg_note else ""
+        paragraph3 += "Diga-me qual deles está na sua mesa e o que precisa consultar (preparação, rodadas, cartas especiais ou pontuação) e abrirei as plantas certas na bigorna!"
+        expression2 = "focused-on-paper"
+    else:
+        paragraph1 = f"{GAME_LOOKUP_OPENER} Mas ainda não encontrei nenhum manual de jogo de tabuleiro sobre {label} nas minhas prateleiras.{rpg_note}"
+        paragraph2 = "Pode ser que o jogo esteja catalogado com outro nome, em inglês por exemplo. Quer tentar com o título completo?"
+        paragraph3 = "Enquanto isso, posso ajudar com qualquer outro jogo ou sistema de RPG da sua mesa."
+        expression2 = "exhausted"
+    return AskIgnisResponse(
+        answer=f"{paragraph1}\n\n{paragraph2}\n\n{paragraph3}",
+        expression="confident" if titles else "exhausted",
+        segments=[
+            SpeechSegment(expression="confident" if titles else "exhausted", text=paragraph1),
+            SpeechSegment(expression=expression2, text=paragraph2),
+            SpeechSegment(expression="wink", text=paragraph3),
         ],
         source_documents=[],
     )
@@ -1447,6 +1504,17 @@ class IgnisAIService:
 
         if is_panel and is_version_question(normalized) and not direct_game and self._active_system_catalog.detect(question) is None:
             return self._version_response()
+
+        lookup_term = extract_game_lookup_term(normalized)
+        if lookup_term:
+            titles = self._active_game_index.search(lookup_term, limit=MAX_PARTIAL_MATCHES + 1)
+            rpg_system = self._active_system_catalog.detect(lookup_term)
+            return build_game_lookup_response(
+                lookup_term,
+                titles[:MAX_PARTIAL_MATCHES],
+                truncated=len(titles) > MAX_PARTIAL_MATCHES,
+                rpg_system_name=self._active_system_catalog.display_name(rpg_system) if rpg_system else None,
+            )
 
         if BOARDGAME_CAPABILITY_PATTERN.search(normalized) and not direct_game:
             return build_boardgame_capability_response()

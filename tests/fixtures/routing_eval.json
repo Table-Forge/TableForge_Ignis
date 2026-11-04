@@ -36,6 +36,10 @@
   {"question": "e o descanso?", "topic": {"system": "dnd5e"}, "history": [["user", "regras de cthulhu"], ["ignis", "..."]], "expect": {"system": "dnd5e"}},
   {"question": "e no pathfinder?", "topic": {"system": "dnd5e"}, "expect": {"system": "pathfinder"}},
   {"question": "e as cartas especiais?", "topic": {"game_title": "Catan"}, "expect": {"game": "Catan"}},
+  {"question": "quais boardgames de skyrim vc sabe regra?", "expect": {"intercept": "game_lookup", "game": "Skyrim"}},
+  {"question": "que jogos de harry potter você tem?", "expect": {"intercept": "game_lookup"}},
+  {"question": "regras do skyrim adventure game", "expect": {"game": "Skyrim"}},
+  {"question": "quais as regras de catan?", "expect": {"game": "CATAN"}},
   {"question": "quero jogar war", "expect": {}},
   {"question": "o que é um turno?", "expect": {}}
 ]
