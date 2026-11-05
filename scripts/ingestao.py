@@ -1,5 +1,6 @@
 import argparse
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -9,6 +10,7 @@ import shutil
 import sys
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import quote
 
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
@@ -1153,6 +1155,113 @@ def _get_gcp_access_token(sa_data: Dict[str, Any]) -> str:
     return resp.json()["access_token"]
 
 
+UPLOAD_CHUNK_BYTES = 64 * 1024 * 1024
+UPLOAD_MAX_RETRIES = 10
+UPLOAD_REQUEST_TIMEOUT = 300
+
+
+def _md5_base64(file_path: Path) -> str:
+    digest = hashlib.md5()
+    with open(file_path, "rb") as file_stream:
+        for block in iter(lambda: file_stream.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    return base64.b64encode(digest.digest()).decode("ascii")
+
+
+def _remote_object_matches(bucket_name: str, object_name: str, file_path: Path, access_token: str) -> bool:
+    resp = requests.get(
+        f"https://storage.googleapis.com/storage/v1/b/{bucket_name}/o/{quote(object_name, safe='')}",
+        params={"fields": "size,md5Hash"},
+        headers={"Authorization": f"Bearer {access_token}"},
+        timeout=30,
+    )
+    if resp.status_code != 200:
+        return False
+    remote = resp.json()
+    if int(remote.get("size", -1)) != file_path.stat().st_size:
+        return False
+    return remote.get("md5Hash") == _md5_base64(file_path)
+
+
+def _start_resumable_upload(bucket_name: str, object_name: str, total_size: int, access_token: str) -> str:
+    resp = requests.post(
+        f"https://storage.googleapis.com/upload/storage/v1/b/{bucket_name}/o",
+        params={"uploadType": "resumable", "name": object_name},
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": "application/octet-stream",
+            "X-Upload-Content-Length": str(total_size),
+        },
+        data=b"{}",
+        timeout=60,
+    )
+    resp.raise_for_status()
+    return resp.headers["Location"]
+
+
+def _query_resumable_offset(session_uri: str, total_size: int) -> Optional[int]:
+    resp = requests.put(
+        session_uri,
+        headers={"Content-Range": f"bytes */{total_size}", "Content-Length": "0"},
+        timeout=60,
+    )
+    if resp.status_code in (200, 201):
+        return None
+    if resp.status_code != 308:
+        resp.raise_for_status()
+        raise RuntimeError(f"status inesperado {resp.status_code} ao consultar o upload")
+    range_header = resp.headers.get("Range")
+    return int(range_header.split("-")[-1]) + 1 if range_header else 0
+
+
+def _upload_file_resumable(bucket_name: str, object_name: str, file_path: Path, access_token: str, label: str = "") -> None:
+    total_size = file_path.stat().st_size
+    session_uri = _start_resumable_upload(bucket_name, object_name, total_size, access_token)
+    offset = 0
+    failures = 0
+    total_mb = total_size / (1024 * 1024)
+    with open(file_path, "rb") as file_stream:
+        while offset < total_size:
+            file_stream.seek(offset)
+            chunk = file_stream.read(UPLOAD_CHUNK_BYTES)
+            end = offset + len(chunk) - 1
+            try:
+                resp = requests.put(
+                    session_uri,
+                    headers={
+                        "Content-Length": str(len(chunk)),
+                        "Content-Range": f"bytes {offset}-{end}/{total_size}",
+                    },
+                    data=chunk,
+                    timeout=UPLOAD_REQUEST_TIMEOUT,
+                )
+                if resp.status_code in (200, 201):
+                    return
+                if resp.status_code != 308:
+                    resp.raise_for_status()
+                    raise RuntimeError(f"status inesperado {resp.status_code} ao enviar o bloco")
+                offset = end + 1
+                failures = 0
+                print(f"\r{label} {offset / (1024 * 1024):.0f}/{total_mb:.0f} MB", end="", flush=True)
+            except Exception as err:
+                failures += 1
+                if failures > UPLOAD_MAX_RETRIES:
+                    raise
+                wait_seconds = min(2 ** failures, 60)
+                print(f"\n  ⚠️ {err} — retomando em {wait_seconds}s (tentativa {failures}/{UPLOAD_MAX_RETRIES})", flush=True)
+                time.sleep(wait_seconds)
+                try:
+                    resumed_offset = _query_resumable_offset(session_uri, total_size)
+                except Exception:
+                    continue
+                if resumed_offset is None:
+                    return
+                offset = resumed_offset
+    if _query_resumable_offset(session_uri, total_size) is not None:
+        raise RuntimeError("o bucket não confirmou o fim do upload")
+
+
 def upload_chroma_to_firebase(chroma_directory: Path, base_dir: Path) -> None:
     print("=" * 70)
     print("☁️  TableForge_Ignis - Sincronização do ChromaDB com Firebase Storage")
@@ -1198,25 +1307,17 @@ def upload_chroma_to_firebase(chroma_directory: Path, base_dir: Path) -> None:
         rel_path = file_path.relative_to(chroma_directory).as_posix()
         object_name = f"chroma_db/{rel_path}"
         size_mb = file_path.stat().st_size / (1024 * 1024)
-        print(f"  [{idx}/{len(files_to_upload)}] ⬆️  Enviando {object_name} ({size_mb:.2f} MB)...", end="", flush=True)
+        label = f"  [{idx}/{len(files_to_upload)}] ⬆️  Enviando {object_name} ({size_mb:.2f} MB)..."
+        print(label, end="", flush=True)
 
         try:
-            with open(file_path, "rb") as file_stream:
-                upload_resp = requests.post(
-                    f"https://storage.googleapis.com/upload/storage/v1/b/{bucket_name}/o",
-                    params={"uploadType": "media", "name": object_name},
-                    headers={
-                        "Authorization": f"Bearer {access_token}",
-                        "Content-Type": "application/octet-stream",
-                    },
-                    data=file_stream,
-                    timeout=900,
-                )
-            if upload_resp.status_code in (200, 201):
-                print(" ✅ Concluído!")
+            if _remote_object_matches(bucket_name, object_name, file_path, access_token):
+                print(" ⏭️  Já está no bucket, pulando.")
                 uploaded_count += 1
-            else:
-                print(f" ❌ Erro HTTP {upload_resp.status_code}: {upload_resp.text[:200]}")
+                continue
+            _upload_file_resumable(bucket_name, object_name, file_path, access_token, label)
+            print(f"\r{label} ✅ Concluído!{' ' * 16}")
+            uploaded_count += 1
         except Exception as err:
             print(f" ❌ Falha no upload: {err}")
 
