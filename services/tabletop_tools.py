@@ -91,9 +91,12 @@ GENERIC_DICE_REQUEST_PATTERN = re.compile(
 )
 
 ATTRIBUTE_ROLL_PATTERN = re.compile(
-    r"^\s*(?:(?:ignis|mestre|por\s+favor|pfv)[\s,!.:;-]*)*"
-    r"(?:(?:rola|rolar|role|gera|gerar|gere|sorteia|sortear|sorteie)\s+(?:(?:os|meus|uns)\s+)?)?"
-    r"atributos?(?:\s+4d6)?(?:\s+(?:pra\s+mim|para\s+mim|ai|aqui|agora))?\s*[?!.]*\s*$",
+    r"^\s*(?:(?:oi|ola|ei|ignis|mestre|por\s+favor|pfv)[\s,!.:;-]*)*"
+    r"(?:(?:pode|poderia|consegue)\s+)?"
+    r"(?:me\s+)?"
+    r"(?:(?:rola|rolar|role|gera|gerar|gere|sorteia|sortear|sorteie|joga|jogar|jogue|tira|tirar|tire)\s+(?:(?:os|meus|uns|os\s+meus|os\s+dados\s+de)\s+)?)?"
+    r"atributos?(?:\s+4d6)?(?:\s+(?:de\s+ficha|da\s+ficha|do\s+(?:meu\s+)?personagem|para\s+(?:o\s+)?(?:meu\s+)?personagem))?"
+    r"(?:[\s,!.:;-]*(?:pra\s+mim|para\s+mim|por\s+favor|pfv|ai|aqui|agora|ignis|mestre))*\s*[?!.]*\s*$",
     re.IGNORECASE,
 )
 
@@ -105,38 +108,67 @@ DROP_LOWEST_PATTERN = re.compile(
 ADVANTAGE_WORD_PATTERN = re.compile(r"\b(?P<adv>desvantagem|vantagem)\b", re.IGNORECASE)
 
 COIN_FLIP_PATTERN = re.compile(
-    r"^\s*(?:(?:ignis|mestre|por\s+favor|pfv)[\s,!.:;-]*)*"
-    r"(?:cara\s+ou\s+coroa|(?:(?:joga|jogar|jogue|rola|rolar|role|lanca|lancar|lance|gira|girar|gire|sorteia|sortear|sorteie|tira|tirar|tire|flip)\s+(?:uma\s+|a\s+)?moeda|flip\s+a\s+coin))"
-    r"(?:[\s,!.:;-]*(?:pra\s+mim|para\s+mim|por\s+favor|pfv|ai|aqui|agora|ignis))*\s*[?!.]*\s*$",
+    r"^\s*(?:(?:oi|ola|ei|ignis|mestre|por\s+favor|pfv)[\s,!.:;-]*)*"
+    r"(?:(?:pode|poderia|consegue)\s+)?"
+    r"(?:(?:(?:joga|jogar|jogue|rola|rolar|role|lanca|lancar|lance|gira|girar|gire|sorteia|sortear|sorteie|tira|tirar|tire|faz|fazer|decide|decidir)\s+(?:no\s+)?)?cara\s+ou\s+coroa"
+    r"|(?:joga|jogar|jogue|rola|rolar|role|lanca|lancar|lance|gira|girar|gire|sorteia|sortear|sorteie|tira|tirar|tire|flip)\s+(?:uma\s+|a\s+)?moeda"
+    r"|flip\s+a\s+coin)"
+    r"(?:[\s,!.:;-]*(?:pra\s+mim|para\s+mim|por\s+favor|pfv|ai|aqui|agora|ignis|mestre))*\s*[?!.]*\s*$",
     re.IGNORECASE,
 )
 
 TURN_ORDER_PATTERN = re.compile(
-    r"^\s*(?:(?:ignis|mestre)[\s,!.:;-]*)*"
-    r"(?:(?:sorteia|sortear|sorteie|define|definir|defina|gera|gerar|gere|embaralha|embaralhar|embaralhe|qual)\s+(?:a\s+)?)?"
+    r"^\s*(?:(?:oi|ola|ei|ignis|mestre|por\s+favor|pfv)[\s,!.:;-]*)*"
+    r"(?:(?:pode|poderia|consegue)\s+)?"
+    r"(?:me\s+)?"
+    r"(?:(?:sorteia|sortear|sorteie|define|definir|defina|gera|gerar|gere|embaralha|embaralhar|embaralhe|faz|fazer|monta|montar|qual)\s+(?:a\s+)?)?"
     r"(?:ordem\s+(?:de\s+turno|de\s+iniciativa|dos\s+jogadores|da\s+mesa|entre)|embaralha(?:r)?\s*(?:os\s+nomes|a\s+ordem)?)"
+    r"(?:\s+(?:pra\s+mim|para\s+mim|ai|aqui))?"
     r"(?:\s*(?:entre|de|para|:|-)\s*|\s+)(?P<items>.+?)\s*[?!.]*\s*$",
     re.IGNORECASE,
 )
 
 PICK_OPTION_PATTERN = re.compile(
-    r"^\s*(?:(?:ignis|mestre)[\s,!.:;-]*)*"
+    r"^\s*(?:(?:oi|ola|ei|ignis|mestre|por\s+favor|pfv)[\s,!.:;-]*)*"
+    r"(?:(?:pode|poderia|consegue|me\s+ajuda\s+a\s+decidir)\s+)?"
+    r"(?:me\s+)?"
     r"(?:"
-    r"quem\s+(?:come[cç]a|vai\s+primeiro|joga\s+primeiro)(?:\s+entre|\s*:|\s*-|\s+)"
-    r"|(?:sorteia|sortear|sorteie|escolhe|escolher|escolha)\s+(?:um|uma|algu[eé]m\s+entre|entre|dentre)(?:\s*:|\s*-|\s+)"
-    r"|(?:sorteia|sortear|sorteie)\s*:\s*"
+    r"quem\s+(?:come[cç]a|vai\s+primeiro|joga\s+primeiro)(?:\s+(?:pra\s+mim|para\s+mim|ai))?(?:\s+entre|\s*:|\s*-|\s+)"
+    r"|(?:sorteia|sortear|sorteie|escolhe|escolher|escolha|decide|decidir|decida)\s+(?:(?:pra\s+mim|para\s+mim|ai)\s+)?(?:um|uma|algu[eé]m\s+entre|entre|dentre)(?:\s*:|\s*-|\s+)"
+    r"|(?:sorteia|sortear|sorteie|escolhe|escolher|escolha)\s*(?:\s+(?:pra\s+mim|para\s+mim|ai))?\s*:\s*"
     r")"
     r"(?P<items>.+?)\s*[?!.]*\s*$",
     re.IGNORECASE,
 )
 
 NAME_GENERATOR_PATTERN = re.compile(
-    r"^\s*(?:(?:ignis|mestre)[\s,!.:;-]*)*"
-    r"(?:(?:gera|gerar|gere|cria|criar|crie|sugere|sugerir|sugira|sorteia|sortear|sorteie|me\s+da|me\s+de|manda)\s+(?:um\s+|uma\s+)?|um\s+)?"
-    r"nomes?\s+(?:(?P<pre_gender>masculinos?|femininos?)\s+)?(?:de\s+|para\s+|pra\s+|d[eo]\s+um\s+|d[eo]\s+uma\s+)"
-    r"(?P<category>taverna|taberna|estalagem|anao|ana|dwarf|elfo|elfa|elf|orc|meio-orc|half-orc|goblin|halfling|hobbit|gnomo|gnoma|gnome|draconato|draconata|dragonborn|tiefling|gith|githyanki|githzerai|lizardfolk|povo-lagarto|homem-lagarto|golias|goliath|tabaxi|aarakocra|centauro|centaura|centaur|changeling|metamorfo|kalashtar|kenku|leonino|leonina|leonin|loxodonte|loxodon|minotauro|minotaura|minotaur|satiro|satyr|tortle|tritao|triton|warforged|forjado\s+belico|cidade|vila|reino|masmorra|npc|personagem|humano|humana|human|aventureiro|mago|guerreiro|ladino|bardo|clerigo|paladino)"
+    r"^\s*(?:(?:oi|ola|ei|ignis|mestre|por\s+favor|pfv)[\s,!.:;-]*)*"
+    r"(?:"
+    r"(?:(?:pode|poderia|consegue|voce\s+pode|vc\s+pode|voce\s+tem|vc\s+tem|me\s+ajuda\s+(?:com|a\s+(?:escolher|criar|achar|pensar\s+em)))\s+)?"
+    r"(?:me\s+)?"
+    r"(?:gera(?:r)?|gere|cria(?:r)?|crie|inventa(?:r)?|invente|suger(?:e|ir)|sugira|sorteia|sortear|sorteie|escolh(?:e|er|a)|fala(?:r)?|fale|diz|diga|manda(?:r)?|mande|da|dar|de|quero|queria|preciso(?:\s+de)?|tem|tens|teria|qual(?:\s+seria)?)"
+    r"(?:\s+(?:pra\s+mim|para\s+mim|ai|aqui))?"
+    r"(?:\s+(?:um|uma|uns|umas|algum|alguma|alguns|algumas))*"
+    r"(?:\s+(?:bom|boa|bons|boas|legal|legais|bacanas?|maneiros?|criativos?|criativas?|aleatorios?|aleatorias?))*"
+    r"(?:\s+(?:ideias?|sugest(?:ao|oes)|op(?:cao|coes)|exemplos?|inspirac(?:ao|oes))(?:\s+(?:legal|legais|boas?|bons))?\s+(?:de|para|pra)\s+)?"
+    r"\s*|"
+    r"(?:me\s+ajuda\s+(?:com|a\s+(?:escolher|criar|achar|pensar\s+em))\s+)?"
+    r"(?:(?:um|uma|uns|umas|algum|alguma|alguns|algumas|bom|boa|bons|boas)\s+)*"
+    r"(?:(?:ideias?|sugest(?:ao|oes)|op(?:cao|coes)|exemplos?|inspirac(?:ao|oes))\s+(?:de|para|pra)\s+)?"
+    r"|"
+    r"(?:que|qual)\s+(?=(?:bom\s+|boa\s+)?nomes?\b)"
+    r")"
+    r"(?:(?:um|uma|uns|umas|bom|boa|bons|boas)\s+)*"
+    r"nomes?\s*"
+    r"(?:(?:eu\s+)?(?:coloco|ponho|dou|uso|boto|escolho)\s+)?"
+    r"(?:(?:bom|boa|bons|boas|legal|legais|bacanas?|maneiros?|epicos?|epicas?|criativos?|criativas?|diferentes?|aleatorios?|aleatorias?|qualquer)\s+)*"
+    r"(?:(?P<pre_gender>masculinos?|femininos?)\s+)?"
+    r"(?:(?:de|do|da|dos|das|para|pra|pro|no|na|em)\s+)+"
+    r"(?:(?:um|uma|o|a|meu|minha|novo|nova|outro|outra)\s+)*"
+    r"(?:(?:personagem|npc|heroi|aventureiro)\s+(?:(?:que\s+e\s+(?:um\s+|uma\s+)?)|de\s+|da\s+raca\s+)?)?"
+    r"(?P<category>(?:taverna|taberna|estalagem|estalagens|anao|anoes|ana|dwarf|dwarves|elfo|elfa|elf|orc|meio-orc|half-orc|goblin|halfling|hobbit|gnomo|gnoma|gnome|draconato|draconata|dragonborn|tiefling|gith|githyanki|githzerai|lizardfolk|povo-lagarto|homem-lagarto|golias|goliath|tabaxi|aarakocra|centauro|centaura|centaur|changeling|metamorfo|kalashtar|kenku|leonino|leonina|leonin|loxodonte|loxodon|minotauro|minotaura|minotaur|satiro|satyr|tortle|tritao|tritoes|triton|warforged|forjados?\s+belicos?|cidade|vila|reino|masmorra|npc|personagem|personagens|humano|humana|human|aventureiro|mago|guerreiro|ladino|bardo|clerigo|paladino)s?)"
     r"(?:\s+(?P<post_gender>masculinos?|femininos?|virtude|cl[aã]))?"
-    r"(?:[\s,!.:;-]*(?:pra\s+mim|para\s+mim|por\s+favor|pfv|ai|aqui|agora))*\s*[?!.]*\s*$",
+    r"(?:[\s,!.:;-]*(?:pra\s+mim|para\s+mim|por\s+favor|pfv|ai|aqui|agora|ignis|mestre))*\s*[?!.]*\s*$",
     re.IGNORECASE,
 )
 
@@ -456,6 +488,15 @@ CATEGORY_ALIASES: Dict[str, str] = {
 }
 
 FEMININE_CATEGORY_TERMS = {"ana", "elfa", "gnoma", "draconata", "centaura", "leonina", "minotaura", "humana"}
+
+PLURAL_CATEGORY_MAP = {
+    "anoes": "anao",
+    "dwarves": "dwarf",
+    "tritoes": "tritao",
+    "personagens": "personagem",
+    "estalagens": "estalagem",
+    "forjados belicos": "forjado belico",
+}
 
 FIVETOOLS_RACE_KEY_MAP = {
     "Dragonborn": "draconato",
@@ -785,6 +826,9 @@ def build_pick_option_response(items: List[str], chosen: Optional[str] = None) -
 def build_generated_name_response(raw_category: str, gender: Optional[str] = None) -> AskIgnisResponse:
     ensure_5etools_names_loaded()
     cleaned_cat = re.sub(r"\s+", " ", strip_accents(raw_category.strip().lower()))
+    cleaned_cat = PLURAL_CATEGORY_MAP.get(cleaned_cat, cleaned_cat)
+    if cleaned_cat not in CATEGORY_ALIASES and cleaned_cat.endswith("s") and cleaned_cat[:-1] in CATEGORY_ALIASES:
+        cleaned_cat = cleaned_cat[:-1]
     key = CATEGORY_ALIASES.get(cleaned_cat, "npc")
     if key == "taverna":
         name = f"{secrets.choice(TAVERN_PREFIXES)} {secrets.choice(TAVERN_SUFFIXES)}"

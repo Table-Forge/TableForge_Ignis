@@ -822,6 +822,16 @@ class DiceRollTests(unittest.TestCase):
             self.assertIsNotNone(tabaxi)
             self.assertTrue(tabaxi.answer.startswith("Resultado (nome de tabaxi): "))
 
+            for natural_prompt, expected_prefix in (
+                ("ignis, me da uma ideia de nome de tabaxi", "Resultado (nome de tabaxi): "),
+                ("preciso de uma sugestão de nome para o meu personagem elfo", "Resultado (nome de elfo): "),
+                ("que nome eu coloco no meu anão?", "Resultado (nome de anão): "),
+                ("me dá ideias de nomes de tavernas", "Resultado (nome de taverna): "),
+            ):
+                res = resolve_tabletop_tool_response(natural_prompt)
+                self.assertIsNotNone(res, natural_prompt)
+                self.assertTrue(res.answer.startswith(expected_prefix), natural_prompt)
+
     def test_apply_5etools_names_payload_merges_official_tables(self):
         from services.tabletop_tools import RACE_NAME_POOLS, apply_5etools_names_payload
 
