@@ -49,6 +49,7 @@ from services.query_router import RouteDecision, parse_route_decision
 from services.reranker import cap_per_source
 from services.secret_box import ENCRYPTED_PREFIX, SecretBox
 from services.system_catalog import SystemCatalog
+from services.version import IGNIS_VERSION
 
 
 def bare_service() -> IgnisAIService:
@@ -637,7 +638,7 @@ class VersionInterceptTests(unittest.TestCase):
         with patch.dict(os.environ, {"GIT_SHA": "8f94a0d1234567", "EMBEDDINGS_MODEL": "intfloat/multilingual-e5-small"}):
             response = service._check_conversational_intercept("qual a sua versão, Ignis?", None, is_panel=True)
         self.assertIsNotNone(response)
-        self.assertIn("versão 1.1.0 (build 8f94a0d)", response.answer)
+        self.assertIn(f"versão {IGNIS_VERSION} (build 8f94a0d)", response.answer)
         self.assertIn("multilingual-e5-small", response.answer)
         self.assertIn("2 sistemas de RPG", response.answer)
         self.assertIn("Busca web (DuckDuckGo): ativo", response.answer)
@@ -655,7 +656,7 @@ class VersionInterceptTests(unittest.TestCase):
             "qual a versão mais nova de Tormenta?",
         ):
             response = service._check_conversational_intercept(question, None, is_panel=True)
-            self.assertNotIn("versão 1.1.0", response.answer if response else "", question)
+            self.assertNotIn(f"versão {IGNIS_VERSION}", response.answer if response else "", question)
 
 
 class TravelerNameTests(unittest.TestCase):
