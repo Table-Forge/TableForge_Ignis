@@ -348,10 +348,18 @@ HUMAN_PROMPT_TEMPLATE = """CONTEXTO DOS COMPÊNDIOS DA FORJA:
 CONVERSA RECENTE COM O VIAJANTE:
 {history}
 ---------------------
-DÚVIDA DO VIAJANTE:
+{traveler}DÚVIDA DO VIAJANTE:
 {question}
 
 RESPOSTA DE IGNIS:"""
+
+TRAVELER_PROMPT_TEMPLATE = (
+    "NOME DO VIAJANTE: {name}\n"
+    "Trate o viajante por esse nome em uma saudação ou despedida, com naturalidade, sem repeti-lo em todo parágrafo.\n"
+    "---------------------\n"
+)
+MAX_USER_NAME_LENGTH = 40
+TRAVELER_PLACEHOLDER = ", viajante"
 
 LEGACY_CONTEXT_MARKER = "CONTEXTO DOS COMPÊNDIOS DA FORJA:"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -481,6 +489,29 @@ def normalize_personality_prompt(template: str) -> str:
     if marker_index == -1:
         return template.strip()
     return template[:marker_index].rstrip().rstrip("-").strip()
+
+
+def clean_user_name(user_name: Optional[str]) -> Optional[str]:
+    if not user_name:
+        return None
+    collapsed = " ".join(user_name.replace("{", "").replace("}", "").split())
+    return collapsed[:MAX_USER_NAME_LENGTH].strip() or None
+
+
+def format_traveler(user_name: Optional[str]) -> str:
+    return TRAVELER_PROMPT_TEMPLATE.format(name=user_name) if user_name else ""
+
+
+def personalize_response(response: AskIgnisResponse, user_name: Optional[str]) -> AskIgnisResponse:
+    if not user_name or TRAVELER_PLACEHOLDER not in response.answer:
+        return response
+    replacement = f", {user_name}"
+    segments = list(response.segments)
+    for index, segment in enumerate(segments):
+        if TRAVELER_PLACEHOLDER in segment.text:
+            segments[index] = segment.model_copy(update={"text": segment.text.replace(TRAVELER_PLACEHOLDER, replacement, 1)})
+            break
+    return response.model_copy(update={"answer": response.answer.replace(TRAVELER_PLACEHOLDER, replacement, 1), "segments": segments})
 
 
 def format_history(history: Optional[List[ChatTurn]]) -> str:
@@ -1663,11 +1694,16 @@ class IgnisAIService:
         return RuntimeError(f"Erro no processamento da IA: {error}")
 
     @staticmethod
-    def _chain_input(context_text: str, question: str, history: Optional[List[ChatTurn]]) -> dict:
-        return {"context": context_text, "history": format_history(history), "question": question}
+    def _chain_input(context_text: str, question: str, history: Optional[List[ChatTurn]], user_name: Optional[str] = None) -> dict:
+        return {
+            "context": context_text,
+            "history": format_history(history),
+            "question": question,
+            "traveler": format_traveler(user_name),
+        }
 
-    async def _agenerate(self, context_text: str, question: str, history: Optional[List[ChatTurn]]) -> str:
-        chain_input = self._chain_input(context_text, question, history)
+    async def _agenerate(self, context_text: str, question: str, history: Optional[List[ChatTurn]], user_name: Optional[str] = None) -> str:
+        chain_input = self._chain_input(context_text, question, history, user_name)
         quota_error: Optional[openai.RateLimitError] = None
         for index, candidate in enumerate(self.llm_chain):
             try:
@@ -1754,23 +1790,25 @@ class IgnisAIService:
         client_source: str = "app",
         history: Optional[List[ChatTurn]] = None,
         topic: Optional[IgnisTopic] = None,
+        user_name: Optional[str] = None,
     ) -> AskIgnisResponse:
         self._ensure_provider()
         started_at = time.perf_counter()
+        traveler = clean_user_name(user_name)
 
         intercept = self._intercept_with_topic(question, history, topic, is_panel=is_panel_source(client_source))
         if intercept is not None:
             self._log_timing(user_id, started_at, 0, 0, 0)
-            return intercept
+            return personalize_response(intercept, traveler)
 
         context_text, source_docs, resolved_topic = await self._abuild_context(question, user_id, client_source, history, topic)
         retrieval_ms = elapsed_ms(started_at)
         if context_text is None:
             self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
-            return self._no_sources_response(question, history, topic)
+            return personalize_response(self._no_sources_response(question, history, topic), traveler)
 
         generation_started_at = time.perf_counter()
-        raw_answer = await self._agenerate(context_text, question, history)
+        raw_answer = await self._agenerate(context_text, question, history, traveler)
         self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
         return self._build_response(raw_answer, source_docs, resolved_topic)
 
@@ -1781,12 +1819,15 @@ class IgnisAIService:
         client_source: str = "app",
         history: Optional[List[ChatTurn]] = None,
         topic: Optional[IgnisTopic] = None,
+        user_name: Optional[str] = None,
     ) -> AsyncIterator[StreamEvent]:
         self._ensure_provider()
         started_at = time.perf_counter()
+        traveler = clean_user_name(user_name)
 
         intercept = self._intercept_with_topic(question, history, topic, is_panel=is_panel_source(client_source))
         if intercept is not None:
+            intercept = personalize_response(intercept, traveler)
             yield "sources", []
             yield "expression", {"expression": intercept.expression}
             yield "delta", {"expression": intercept.expression, "text": intercept.answer}
@@ -1799,7 +1840,7 @@ class IgnisAIService:
         yield "sources", [source.model_dump() for source in source_docs]
 
         if context_text is None:
-            response = self._no_sources_response(question, history, topic)
+            response = personalize_response(self._no_sources_response(question, history, topic), traveler)
             yield "expression", {"expression": response.expression}
             yield "delta", {"expression": response.expression, "text": response.answer}
             self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
@@ -1807,7 +1848,7 @@ class IgnisAIService:
             return
 
         raw_chunks: List[str] = []
-        chain_input = self._chain_input(context_text, question, history)
+        chain_input = self._chain_input(context_text, question, history, traveler)
         generation_started_at = time.perf_counter()
 
         async def capture_chunks() -> AsyncIterator[str]:

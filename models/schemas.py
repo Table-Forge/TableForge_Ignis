@@ -166,6 +166,12 @@ class AskIgnisRequest(BaseModel):
         description="Origem da consulta (`app` para aplicativo mobile ou `panel` para o painel web de lojistas)",
         examples=["app"],
     )
+    user_name: Optional[str] = Field(
+        default=None,
+        max_length=80,
+        description="Apelido (ou primeiro nome) do viajante autenticado, usado pelo Ignis para tratá-lo pelo nome",
+        examples=["Manu"],
+    )
     history: List[ChatTurn] = Field(
         default_factory=list,
         description=(

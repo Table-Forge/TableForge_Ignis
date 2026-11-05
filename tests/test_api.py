@@ -252,3 +252,17 @@ class HealthVersionTests(unittest.TestCase):
         with patch.multiple(main, peek_ai_service=lambda: FakeService()), patch.dict(os.environ, {"GIT_SHA": ""}):
             payload = TestClient(main.app).get("/health").json()
         self.assertIsNone(payload["build"])
+
+
+class TravelerNameForwardingTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {"IGNIS_API_KEY": "", "RATE_LIMIT_PER_USER_MINUTE": "1000", "RATE_LIMIT_PER_IP_MINUTE": "1000"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_user_name_reaches_the_service(self):
+        service = FakeService()
+        with patch.multiple(main, get_ai_service=lambda: service, peek_ai_service=lambda: service):
+            response = TestClient(main.app).post("/ask-ignis", json={"question": "regras de combate", "user_name": "Manu"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(service.calls[0]["user_name"], "Manu")

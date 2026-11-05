@@ -23,6 +23,10 @@ from services.ai_service import (
     USER_GAME_PATTERNS,
     build_ambiguous_clarification_response,
     build_retrieval_query,
+    build_system_list_response,
+    clean_user_name,
+    format_traveler,
+    personalize_response,
     expand_mechanical_terms,
     extract_game_from_text,
     format_history,
@@ -627,3 +631,24 @@ class VersionInterceptTests(unittest.TestCase):
         ):
             response = service._check_conversational_intercept(question, None, is_panel=True)
             self.assertNotIn("versão 1.1.0", response.answer if response else "", question)
+
+
+class TravelerNameTests(unittest.TestCase):
+    def test_user_name_is_cleaned_and_bounded(self):
+        self.assertIsNone(clean_user_name(None))
+        self.assertIsNone(clean_user_name("   "))
+        self.assertEqual(clean_user_name("  Manu \n Ferraz  "), "Manu Ferraz")
+        self.assertEqual(clean_user_name("{x}" + "a" * 60), "x" + "a" * 39)
+
+    def test_traveler_block_only_appears_with_a_name(self):
+        self.assertEqual(format_traveler(None), "")
+        self.assertIn("NOME DO VIAJANTE: Manu", format_traveler("Manu"))
+
+    def test_ready_responses_greet_the_traveler_by_name_once(self):
+        response = personalize_response(build_system_list_response(["D&D 5e"]), "Manu")
+        self.assertIn("vários sistemas de RPG, Manu!", response.answer)
+        self.assertEqual(response.answer.count("Manu"), 1)
+        self.assertIn("Manu", response.segments[0].text)
+        self.assertNotIn("viajante", response.segments[0].text)
+        untouched = build_system_list_response(["D&D 5e"])
+        self.assertEqual(personalize_response(untouched, None), untouched)
