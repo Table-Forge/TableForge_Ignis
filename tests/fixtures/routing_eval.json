@@ -41,5 +41,7 @@
   {"question": "regras do skyrim adventure game", "expect": {"game": "Skyrim"}},
   {"question": "quais as regras de catan?", "expect": {"game": "CATAN"}},
   {"question": "quero jogar war", "expect": {}},
-  {"question": "o que é um turno?", "expect": {}}
+  {"question": "o que é um turno?", "expect": {}},
+  {"question": "d20", "expect": {"intercept": "dice_roll"}},
+  {"question": "rola um dado de 10 pra mim", "expect": {"intercept": "dice_roll"}}
 ]

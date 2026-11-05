@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import time
 from typing import Any, AsyncIterator, List, Optional, Tuple
 import unicodedata
@@ -622,6 +623,7 @@ CHARACTER_CREATION_OPENER = "Forjar um novo personagem é uma das tarefas mais n
 SYSTEM_LIST_OPENER = "As brasas da minha forja guardam compêndios de vários sistemas de RPG, viajante!"
 VERSION_OPENER = "Os registros da minha forja estão gravados na bigorna, viajante!"
 GAME_LOOKUP_OPENER = "Vasculhei as prateleiras da minha forja, viajante!"
+DICE_ROLL_OPENER = "Resultado d"
 CLARIFICATION_OPENERS = (
     AMBIGUOUS_OPENER,
     NEGATION_OPENER,
@@ -629,7 +631,203 @@ CLARIFICATION_OPENERS = (
     CHARACTER_CREATION_OPENER,
     SYSTEM_LIST_OPENER,
     GAME_LOOKUP_OPENER,
+    DICE_ROLL_OPENER,
 )
+
+MAX_DICE_COUNT = 100
+MAX_DICE_SIDES = 1_000_000_000
+MAX_DICE_MODIFIER = 1_000_000_000
+
+WORD_NUMBERS = {
+    "um": 1,
+    "uma": 1,
+    "dois": 2,
+    "duas": 2,
+    "tres": 3,
+    "quatro": 4,
+    "cinco": 5,
+    "seis": 6,
+    "sete": 7,
+    "oito": 8,
+    "nove": 9,
+    "dez": 10,
+    "doze": 12,
+    "vinte": 20,
+    "cem": 100,
+}
+
+WORD_NUMBER_PATTERN_PART = r"(?:\d{1,9}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|doze|vinte|cem)"
+
+DICE_INTERROGATIVE_GUARD_PATTERN = re.compile(
+    r"^\s*(?:como|quando|onde|qual|quais|por\s*que|porque|quem|o\s+que|quanto|quantos)\b"
+    r"|\b(?:como\s+funciona|qual\s+a\s+regra|quais\s+as\s+regras|no\s+app|no\s+aplicativo|no\s+painel|na\s+plataforma|bandeja\s+de\s+dados|dados\s+3d|skin\s+de\s+dado|aparencia\s+dos\s+dados)\b",
+    re.IGNORECASE,
+)
+
+DIRECT_DICE_NOTATION_PATTERN = re.compile(
+    r"^\s*(?:(?:/?(?:roll|r)|ignis|mestre(?:\s+da\s+forja)?|forja|por\s+favor|pfv)[\s,!.:;-]*)*"
+    r"(?P<count>\d{1,3})?d(?P<sides>\d{1,9})"
+    r"(?:\s*(?P<mod_sign>[+-])\s*(?P<mod_val>\d{1,9}))?"
+    r"(?:[\s,!.:;-]*(?:pra\s+mim|para\s+mim|por\s+favor|pfv|ai|aqui|agora|ignis|mestre))*\s*[?!.]*\s*$",
+    re.IGNORECASE,
+)
+
+ROLL_COMMAND_VERB_PATTERN = re.compile(
+    r"\b(?:rola|rolar|role|joga|jogar|jogue|lanca|lancar|lance|sorteia|sortear|sorteie|gira|girar|gire|tira|tirar|tire|roll)\b",
+    re.IGNORECASE,
+)
+
+INLINE_DICE_NOTATION_PATTERN = re.compile(
+    r"\b(?:(?P<word_count>um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+)?"
+    r"(?P<count>\d{1,3})?d(?P<sides>\d{1,9})"
+    r"(?:\s*(?:com\s+)?(?P<mod_sign>[+-]|mais|menos)\s*(?P<mod_val>\d{1,9}))?(?=\b|\s|$|[?!.,])",
+    re.IGNORECASE,
+)
+
+NATURAL_DICE_SIDES_PATTERN = re.compile(
+    rf"\b(?:(?P<count>{WORD_NUMBER_PATTERN_PART})\s+)?dados?\s+(?:de\s+)?"
+    rf"(?P<sides>{WORD_NUMBER_PATTERN_PART})"
+    r"(?:\s*(?:lados?|faces?))?"
+    r"(?:\s*(?:com\s+)?(?P<mod_sign>[+-]|mais|menos)\s*(?P<mod_val>\d{1,9}))?\b",
+    re.IGNORECASE,
+)
+
+NATURAL_RANGE_ROLL_PATTERN = re.compile(
+    r"\b(?:um\s+numero\s+|numero\s+|valor\s+|dado\s+)?(?:entre|de)\s+1\s+(?:e|a|ate)\s+(?P<sides>\d{1,9})\b",
+    re.IGNORECASE,
+)
+
+GENERIC_DICE_REQUEST_PATTERN = re.compile(
+    r"\b(?:rola|rolar|role|joga|jogar|jogue|lanca|lancar|lance|sorteia|sortear|sorteie|gira|girar|gire|tira|tirar|tire)\s+"
+    r"(?:(?:um|uma|o|meu|esse)\s+)?dado\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class DiceRollSpec:
+    count: int = 1
+    sides: int = 20
+    modifier: int = 0
+
+
+def parse_number_token(token: Optional[str], default: int) -> int:
+    if not token:
+        return default
+    cleaned = token.strip().lower()
+    if cleaned in WORD_NUMBERS:
+        return WORD_NUMBERS[cleaned]
+    return int(cleaned) if cleaned.isdigit() else default
+
+
+def build_dice_roll_spec(
+    raw_count: Optional[str],
+    raw_sides: Optional[str],
+    mod_sign: Optional[str] = None,
+    mod_val: Optional[str] = None,
+) -> Optional[DiceRollSpec]:
+    sides = parse_number_token(raw_sides, 0)
+    if sides < 1:
+        return None
+    sides = min(sides, MAX_DICE_SIDES)
+    count = max(1, min(parse_number_token(raw_count, 1), MAX_DICE_COUNT))
+    modifier = 0
+    if mod_sign and mod_val and mod_val.isdigit():
+        sign = -1 if mod_sign.strip().lower() in ("-", "menos") else 1
+        modifier = sign * min(int(mod_val), MAX_DICE_MODIFIER)
+    return DiceRollSpec(count=count, sides=sides, modifier=modifier)
+
+
+def parse_dice_roll_request(question: str) -> Optional[DiceRollSpec]:
+    normalized = strip_accents(question.strip().lower())
+    if not normalized:
+        return None
+
+    direct_match = DIRECT_DICE_NOTATION_PATTERN.match(normalized)
+    if direct_match:
+        return build_dice_roll_spec(
+            direct_match.group("count"),
+            direct_match.group("sides"),
+            direct_match.group("mod_sign"),
+            direct_match.group("mod_val"),
+        )
+
+    if DICE_INTERROGATIVE_GUARD_PATTERN.search(normalized):
+        return None
+
+    if not ROLL_COMMAND_VERB_PATTERN.search(normalized):
+        return None
+
+    inline_match = INLINE_DICE_NOTATION_PATTERN.search(normalized)
+    if inline_match:
+        raw_count = inline_match.group("count") or inline_match.group("word_count")
+        return build_dice_roll_spec(
+            raw_count,
+            inline_match.group("sides"),
+            inline_match.group("mod_sign"),
+            inline_match.group("mod_val"),
+        )
+
+    natural_match = NATURAL_DICE_SIDES_PATTERN.search(normalized)
+    if natural_match:
+        return build_dice_roll_spec(
+            natural_match.group("count"),
+            natural_match.group("sides"),
+            natural_match.group("mod_sign"),
+            natural_match.group("mod_val"),
+        )
+
+    range_match = NATURAL_RANGE_ROLL_PATTERN.search(normalized)
+    if range_match:
+        return build_dice_roll_spec("1", range_match.group("sides"))
+
+    if GENERIC_DICE_REQUEST_PATTERN.search(normalized):
+        return DiceRollSpec(count=1, sides=20, modifier=0)
+
+    return None
+
+
+def roll_die(sides: int) -> int:
+    return secrets.randbelow(sides) + 1
+
+
+def format_dice_modifier(modifier: int, spaced: bool = False) -> str:
+    if modifier == 0:
+        return ""
+    sign = "+" if modifier > 0 else "-"
+    value = abs(modifier)
+    return f" {sign} {value}" if spaced else f"{sign}{value}"
+
+
+def build_dice_roll_response(spec: DiceRollSpec, rolls: Optional[List[int]] = None) -> AskIgnisResponse:
+    actual_rolls = list(rolls) if rolls is not None else [roll_die(spec.sides) for _ in range(spec.count)]
+    total = sum(actual_rolls) + spec.modifier
+    mod_compact = format_dice_modifier(spec.modifier, spaced=False)
+    mod_spaced = format_dice_modifier(spec.modifier, spaced=True)
+
+    if spec.count == 1:
+        label = f"do d{spec.sides}{mod_compact}"
+        breakdown = f" ({actual_rolls[0]}{mod_spaced})" if spec.modifier != 0 else ""
+    else:
+        label = f"de {spec.count}d{spec.sides}{mod_compact}"
+        rolls_text = ", ".join(str(value) for value in actual_rolls)
+        breakdown = f" ({rolls_text}{mod_spaced})"
+
+    answer = f"Resultado {label}: {total}{breakdown}"
+
+    if spec.count == 1 and spec.sides >= 4 and actual_rolls[0] == spec.sides:
+        expression: IgnisExpression = "surprised"
+    elif spec.count == 1 and spec.sides >= 4 and actual_rolls[0] == 1:
+        expression = "laughing"
+    else:
+        expression = "confident"
+
+    return AskIgnisResponse(
+        answer=answer,
+        expression=expression,
+        segments=[SpeechSegment(expression=expression, text=answer)],
+        source_documents=[],
+    )
 
 EXPLICIT_PLATFORM_PATTERN = re.compile(r"\b(?:tableforge|table\s*forge|plataforma|aplicativo|app|painel|site)\b", re.IGNORECASE)
 
@@ -1530,6 +1728,10 @@ class IgnisAIService:
         topic: Optional[IgnisTopic] = None,
         is_panel: bool = False,
     ) -> Optional[AskIgnisResponse]:
+        dice_roll = parse_dice_roll_request(question)
+        if dice_roll is not None:
+            return build_dice_roll_response(dice_roll)
+
         normalized = strip_accents(question.lower())
         direct_game = self._active_game_index.find_in_text(question) or extract_game_from_text(question, USER_GAME_PATTERNS)
 

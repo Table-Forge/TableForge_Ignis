@@ -7,6 +7,7 @@ from services.ai_service import (
     AMBIGUOUS_OPENER,
     BOARDGAME_OPENER,
     CHARACTER_CREATION_OPENER,
+    DICE_ROLL_OPENER,
     GAME_LOOKUP_OPENER,
     NEGATION_OPENER,
     SYSTEM_LIST_OPENER,
@@ -26,6 +27,7 @@ INTERCEPT_NAMES = {
     CHARACTER_CREATION_OPENER: "character_creation",
     SYSTEM_LIST_OPENER: "system_list",
     GAME_LOOKUP_OPENER: "game_lookup",
+    DICE_ROLL_OPENER: "dice_roll",
 }
 
 CATALOG_SOURCES = [

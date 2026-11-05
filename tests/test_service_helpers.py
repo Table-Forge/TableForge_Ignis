@@ -13,6 +13,7 @@ from langchain_openai import ChatOpenAI
 
 from models.schemas import ChatTurn, IgnisConfig, IgnisProviderEntry, IgnisTopic
 from services.ai_service import (
+    DiceRollSpec,
     GEMINI_BASE_URL,
     GROQ_BASE_URL,
     IGNIS_PROMPT_TEMPLATE,
@@ -22,10 +23,12 @@ from services.ai_service import (
     NoProviderConfiguredError,
     USER_GAME_PATTERNS,
     build_ambiguous_clarification_response,
+    build_dice_roll_response,
     build_retrieval_query,
     build_system_list_response,
     clean_user_name,
     format_traveler,
+    parse_dice_roll_request,
     personalize_response,
     expand_mechanical_terms,
     extract_game_from_text,
@@ -652,3 +655,58 @@ class TravelerNameTests(unittest.TestCase):
         self.assertNotIn("viajante", response.segments[0].text)
         untouched = build_system_list_response(["D&D 5e"])
         self.assertEqual(personalize_response(untouched, None), untouched)
+
+
+class DiceRollTests(unittest.TestCase):
+    def test_parses_direct_dice_notation_and_modifiers(self):
+        self.assertEqual(parse_dice_roll_request("d4"), DiceRollSpec(count=1, sides=4, modifier=0))
+        self.assertEqual(parse_dice_roll_request("d10"), DiceRollSpec(count=1, sides=10, modifier=0))
+        self.assertEqual(parse_dice_roll_request("d100"), DiceRollSpec(count=1, sides=100, modifier=0))
+        self.assertEqual(parse_dice_roll_request("d37"), DiceRollSpec(count=1, sides=37, modifier=0))
+        self.assertEqual(parse_dice_roll_request("2d6"), DiceRollSpec(count=2, sides=6, modifier=0))
+        self.assertEqual(parse_dice_roll_request("1d20+5"), DiceRollSpec(count=1, sides=20, modifier=5))
+        self.assertEqual(parse_dice_roll_request("2d8 - 2"), DiceRollSpec(count=2, sides=8, modifier=-2))
+
+    def test_parses_natural_language_roll_requests(self):
+        self.assertEqual(parse_dice_roll_request("rola um d20 pra mim"), DiceRollSpec(count=1, sides=20, modifier=0))
+        self.assertEqual(parse_dice_roll_request("rola um dado de 15 pra mim"), DiceRollSpec(count=1, sides=15, modifier=0))
+        self.assertEqual(parse_dice_roll_request("Ignis, joga 2 dados de 6 lados"), DiceRollSpec(count=2, sides=6, modifier=0))
+        self.assertEqual(parse_dice_roll_request("rola dois d6 + 3"), DiceRollSpec(count=2, sides=6, modifier=3))
+        self.assertEqual(parse_dice_roll_request("rola um dado pra mim"), DiceRollSpec(count=1, sides=20, modifier=0))
+        self.assertEqual(parse_dice_roll_request("sorteia um número de 1 a 50"), DiceRollSpec(count=1, sides=50, modifier=0))
+
+    def test_ignores_rules_and_platform_questions(self):
+        self.assertIsNone(parse_dice_roll_request("Como funciona a bandeja de dados 3d?"))
+        self.assertIsNone(parse_dice_roll_request("Qual o dano da Bola de Fogo? É 8d6?"))
+        self.assertIsNone(parse_dice_roll_request("Quando eu rolo 1d20 no D&D 5e?"))
+        self.assertIsNone(parse_dice_roll_request("quero jogar war"))
+
+    def test_formats_dice_roll_responses_and_expressions(self):
+        single = build_dice_roll_response(DiceRollSpec(count=1, sides=20, modifier=0), rolls=[14])
+        self.assertEqual(single.answer, "Resultado do d20: 14")
+        self.assertEqual(single.expression, "confident")
+
+        crit = build_dice_roll_response(DiceRollSpec(count=1, sides=20, modifier=0), rolls=[20])
+        self.assertEqual(crit.answer, "Resultado do d20: 20")
+        self.assertEqual(crit.expression, "surprised")
+
+        fumble = build_dice_roll_response(DiceRollSpec(count=1, sides=20, modifier=0), rolls=[1])
+        self.assertEqual(fumble.answer, "Resultado do d20: 1")
+        self.assertEqual(fumble.expression, "laughing")
+
+        single_mod = build_dice_roll_response(DiceRollSpec(count=1, sides=20, modifier=5), rolls=[14])
+        self.assertEqual(single_mod.answer, "Resultado do d20+5: 19 (14 + 5)")
+
+        multi_mod = build_dice_roll_response(DiceRollSpec(count=2, sides=6, modifier=3), rolls=[4, 5])
+        self.assertEqual(multi_mod.answer, "Resultado de 2d6+3: 12 (4, 5 + 3)")
+
+    def test_intercept_returns_random_roll_within_bounds(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf"])
+        response = service._intercept_with_topic("d42", None, IgnisTopic(system="dnd5e", system_name="D&D 5e"))
+        self.assertIsNotNone(response)
+        self.assertTrue(response.answer.startswith("Resultado do d42: "))
+        rolled = int(response.answer.removeprefix("Resultado do d42: "))
+        self.assertGreaterEqual(rolled, 1)
+        self.assertLessEqual(rolled, 42)
+        self.assertEqual(response.topic.system, "dnd5e")
