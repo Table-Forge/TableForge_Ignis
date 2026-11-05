@@ -43,5 +43,10 @@
   {"question": "quero jogar war", "expect": {}},
   {"question": "o que é um turno?", "expect": {}},
   {"question": "d20", "expect": {"intercept": "dice_roll"}},
-  {"question": "rola um dado de 10 pra mim", "expect": {"intercept": "dice_roll"}}
+  {"question": "rola um dado de 10 pra mim", "expect": {"intercept": "dice_roll"}},
+  {"question": "rola d20 com vantagem", "expect": {"intercept": "dice_roll"}},
+  {"question": "cara ou coroa", "expect": {"intercept": "dice_roll"}},
+  {"question": "quem começa: Ana, Bruno, Carlos", "expect": {"intercept": "dice_roll"}},
+  {"question": "ordem de turno: Ana, Bruno, Carlos", "expect": {"intercept": "dice_roll"}},
+  {"question": "gera um nome de taverna", "expect": {"intercept": "dice_roll"}}
 ]

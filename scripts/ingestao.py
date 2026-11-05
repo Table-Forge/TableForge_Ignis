@@ -107,6 +107,19 @@ def flatten_5etools_entries(entries: Any) -> str:
                 if isinstance(row, list):
                     lines.append(" | ".join(flatten_5etools_entries(cell) for cell in row))
 
+        if "tables" in entries and isinstance(entries["tables"], list):
+            for tbl in entries["tables"]:
+                if isinstance(tbl, dict):
+                    opt = tbl.get("option", "")
+                    results = [
+                        clean_5etools_tags(str(r.get("result", "")).strip())
+                        for r in (tbl.get("table") or [])
+                        if isinstance(r, dict) and r.get("result")
+                    ]
+                    if results:
+                        if opt:
+                            lines.append(f"### {clean_5etools_tags(str(opt))}")
+                        lines.append(", ".join(results))
         if "entries" in entries:
             sub = flatten_5etools_entries(entries["entries"])
             if sub:
@@ -344,6 +357,8 @@ def ingest_5etools_database(
         ("5etools:variantrules", "Regras Variantes e do Mestre", "variantrules.json", ["variantrule"]),
         ("5etools:feats", "Talentos (Feats)", "feats.json", ["feat"]),
         ("5etools:races", "Raças e Sub-raças", "races.json", ["race", "subrace"]),
+        ("5etools:fluff-races", "Lore e Nomes de Raças (Fluff)", "fluff-races.json", ["raceFluff"]),
+        ("5etools:names", "Tabelas de Nomes de Raças e Culturas (Xanathar's Guide)", "names.json", ["name"]),
         ("5etools:backgrounds", "Antecedentes (Backgrounds)", "backgrounds.json", ["background"]),
         ("5etools:optionalfeatures", "Habilidades Opcionais (Invocações, Manobras, Metamagia)", "optionalfeatures.json", ["optionalfeature"]),
         ("5etools:items-base", "Armas, Armaduras e Equipamentos Base", "items-base.json", ["baseitem"]),
@@ -415,6 +430,10 @@ def ingest_5etools_database(
                     body_text = flatten_5etools_entries(item.get("entries", []))
                     if body_text:
                         meta_lines.append(body_text)
+                    if "tables" in item:
+                        tables_text = flatten_5etools_entries({"tables": item["tables"]})
+                        if tables_text:
+                            meta_lines.append(tables_text)
 
                     full_content = clean_extracted_text("\n\n".join(meta_lines))
                     if len(full_content) >= 25:
@@ -505,6 +524,10 @@ def ingest_pf2etools_database(
                     body_text = flatten_5etools_entries(item.get("entries", []))
                     if body_text:
                         meta_lines.append(body_text)
+                    if "tables" in item:
+                        tables_text = flatten_5etools_entries({"tables": item["tables"]})
+                        if tables_text:
+                            meta_lines.append(tables_text)
 
                     full_content = clean_extracted_text("\n\n".join(meta_lines))
                     if len(full_content) >= 25:

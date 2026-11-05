@@ -23,13 +23,18 @@ from services.ai_service import (
     NoProviderConfiguredError,
     USER_GAME_PATTERNS,
     build_ambiguous_clarification_response,
+    build_coin_flip_response,
     build_dice_roll_response,
+    build_generated_name_response,
+    build_pick_option_response,
     build_retrieval_query,
     build_system_list_response,
+    build_turn_order_response,
     clean_user_name,
     format_traveler,
     parse_dice_roll_request,
     personalize_response,
+    resolve_tabletop_tool_response,
     expand_mechanical_terms,
     extract_game_from_text,
     format_history,
@@ -710,3 +715,112 @@ class DiceRollTests(unittest.TestCase):
         self.assertGreaterEqual(rolled, 1)
         self.assertLessEqual(rolled, 42)
         self.assertEqual(response.topic.system, "dnd5e")
+
+    def test_advantage_disadvantage_keep_and_attributes(self):
+        self.assertEqual(
+            parse_dice_roll_request("rola d20 com vantagem"),
+            DiceRollSpec(count=2, sides=20, modifier=0, mode="advantage", keep=1),
+        )
+        self.assertEqual(
+            parse_dice_roll_request("d20+3 com desvantagem"),
+            DiceRollSpec(count=2, sides=20, modifier=3, mode="disadvantage", keep=1),
+        )
+        self.assertEqual(
+            parse_dice_roll_request("4d6kh3"),
+            DiceRollSpec(count=4, sides=6, modifier=0, mode="keep_highest", keep=3),
+        )
+        self.assertEqual(
+            parse_dice_roll_request("rola 4d6 descartando o menor"),
+            DiceRollSpec(count=4, sides=6, modifier=0, mode="keep_highest", keep=3),
+        )
+        self.assertEqual(
+            parse_dice_roll_request("rola atributos"),
+            DiceRollSpec(count=4, sides=6, modifier=0, mode="attributes", keep=3),
+        )
+
+        adv = build_dice_roll_response(
+            DiceRollSpec(count=2, sides=20, modifier=0, mode="advantage", keep=1),
+            rolls=[7, 18],
+        )
+        self.assertEqual(adv.answer, "Resultado do d20 (vantagem): 18 (7, 18)")
+
+        dis = build_dice_roll_response(
+            DiceRollSpec(count=2, sides=20, modifier=2, mode="disadvantage", keep=1),
+            rolls=[4, 15],
+        )
+        self.assertEqual(dis.answer, "Resultado do d20+2 (desvantagem): 6 (4, 15 + 2)")
+
+        kh = build_dice_roll_response(
+            DiceRollSpec(count=4, sides=6, modifier=0, mode="keep_highest", keep=3),
+            rolls=[6, 4, 3, 1],
+        )
+        self.assertEqual(kh.answer, "Resultado de 4d6 (3 maiores): 13 (6, 4, 3, 1)")
+
+        attrs = build_dice_roll_response(
+            DiceRollSpec(count=4, sides=6, modifier=0, mode="attributes", keep=3),
+            rolls=[16, 14, 13, 12, 11, 9],
+        )
+        self.assertEqual(attrs.answer, "Resultado dos atributos (4d6): 16, 14, 13, 12, 11, 9")
+
+    def test_coin_flip_choice_turn_order_and_name_generator(self):
+        with patch.dict(os.environ, {"ENABLE_FIVETOOLS_REMOTE_NAMES": "false"}):
+            coin = resolve_tabletop_tool_response("cara ou coroa")
+            self.assertIsNotNone(coin)
+            self.assertIn(coin.answer, ("Resultado da moeda: Cara", "Resultado da moeda: Coroa"))
+            self.assertEqual(build_coin_flip_response("Cara").answer, "Resultado da moeda: Cara")
+
+            picked = resolve_tabletop_tool_response("quem começa: Ana, Bruno, Carlos")
+            self.assertIsNotNone(picked)
+            self.assertIn(picked.answer, ("Resultado do sorteio: Ana", "Resultado do sorteio: Bruno", "Resultado do sorteio: Carlos"))
+            self.assertEqual(build_pick_option_response(["Ana", "Bruno"], chosen="Bruno").answer, "Resultado do sorteio: Bruno")
+
+            order = resolve_tabletop_tool_response("ordem de turno: Ana, Bruno e Carlos")
+            self.assertIsNotNone(order)
+            self.assertTrue(order.answer.startswith("Resultado da ordem: 1º "))
+            for name in ("Ana", "Bruno", "Carlos"):
+                self.assertIn(name, order.answer)
+
+            tavern = resolve_tabletop_tool_response("gera um nome de taverna")
+            self.assertIsNotNone(tavern)
+            self.assertTrue(tavern.answer.startswith("Resultado (nome de taverna): "))
+
+            dwarf = build_generated_name_response("anão")
+            self.assertTrue(dwarf.answer.startswith("Resultado (nome de anão): "))
+
+            elfa = resolve_tabletop_tool_response("gera um nome de elfa")
+            self.assertIsNotNone(elfa)
+            self.assertTrue(elfa.answer.startswith("Resultado (nome de elfo): "))
+
+            goliath = resolve_tabletop_tool_response("gera um nome de golias")
+            self.assertIsNotNone(goliath)
+            self.assertTrue(goliath.answer.startswith("Resultado (nome de golias): "))
+            self.assertIn('"', goliath.answer)
+
+            tiefling = resolve_tabletop_tool_response("sugere um nome de tiefling")
+            self.assertIsNotNone(tiefling)
+            self.assertTrue(tiefling.answer.startswith("Resultado (nome de tiefling): "))
+            self.assertIn("(", tiefling.answer)
+
+            tabaxi = resolve_tabletop_tool_response("me dá um nome de tabaxi")
+            self.assertIsNotNone(tabaxi)
+            self.assertTrue(tabaxi.answer.startswith("Resultado (nome de tabaxi): "))
+
+    def test_apply_5etools_names_payload_merges_official_tables(self):
+        from services.tabletop_tools import RACE_NAME_POOLS, apply_5etools_names_payload
+
+        sample_payload = {
+            "name": [
+                {
+                    "name": "Dwarf",
+                    "source": "XGE",
+                    "tables": [
+                        {"option": "Male", "table": [{"result": "KazadorTeste"}]},
+                        {"option": "Clan", "table": [{"result": "HammerforgeTeste"}]},
+                    ],
+                }
+            ]
+        }
+        added = apply_5etools_names_payload(sample_payload)
+        self.assertGreaterEqual(added, 2)
+        self.assertIn("KazadorTeste", RACE_NAME_POOLS["anao"].male)
+        self.assertIn("HammerforgeTeste", RACE_NAME_POOLS["anao"].surnames)
