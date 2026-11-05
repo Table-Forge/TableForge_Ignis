@@ -32,7 +32,7 @@ from models.schemas import (
 )
 from services.config_store import ConfigStore
 from services.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
-from services.external_search import fetch_external_docs
+from services.external_search import breaker, fetch_external_docs
 from services.provider_catalog import PROVIDER_NAMES
 from services.game_index import MAX_PARTIAL_MATCHES, GameTitleIndex, boardgame_filter, load_source_records
 from services.version import IGNIS_VERSION, build_id
@@ -738,13 +738,16 @@ def build_version_response(
     embeddings_model: str,
     system_count: int,
     game_title_count: int,
+    web_search_status: Optional[str] = None,
 ) -> AskIgnisResponse:
     build_text = f" (build {build})" if build else ""
+    web_text = f" Busca web (DuckDuckGo): {web_search_status}." if web_search_status else ""
     paragraph1 = f"{VERSION_OPENER} Esta forja roda a versão {version}{build_text} do Ignis."
     paragraph2 = (
         f"Modelo de linguagem ativo: {llm_model or 'nenhum provedor configurado'}. "
         f"Embeddings: {embeddings_model}. "
         f"Compêndios indexados: {system_count} sistemas de RPG e {game_title_count} títulos de jogos de tabuleiro."
+        f"{web_text}"
     )
     paragraph3 = "Se precisar conferir a compatibilidade com o Painel ou com o app, compare esta versão com a mais recente publicada."
     return AskIgnisResponse(
@@ -1651,13 +1654,20 @@ class IgnisAIService:
         filter_dict = self._build_search_filter(question, active_system, active_game)
 
         documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=self.retrieval_fetch_k)
-        if len(documents) < 3 and filter_dict is not None:
+        filtered_miss = len(documents) < 3
+        unindexed_system = bool(active_system and not catalog.sources_for(active_system))
+        unindexed_game = bool(active_game and self._active_game_index.filter_for(active_game) is None)
+        if filtered_miss and filter_dict is not None:
             fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=self.retrieval_fetch_k)
             if fallback_docs:
                 documents = fallback_docs
         documents = await self._arerank_and_trim(retrieval_query, documents)
-        if len(documents) < 3 and self.enable_web_search:
-            documents.extend(await fetch_external_docs(retrieval_query, include_duckduckgo=self.enable_duckduckgo))
+        if (filtered_miss or unindexed_system or unindexed_game) and getattr(self, "enable_web_search", False):
+            external_docs = await fetch_external_docs(
+                retrieval_query,
+                include_duckduckgo=getattr(self, "enable_duckduckgo", True),
+            )
+            documents.extend(external_docs)
         return documents, self._topic_payload(active_system, active_game)
 
     async def _abuild_context(
@@ -1744,6 +1754,7 @@ class IgnisAIService:
         )
 
     def _version_response(self) -> AskIgnisResponse:
+        web_enabled = getattr(self, "enable_web_search", True) and getattr(self, "enable_duckduckgo", True)
         return build_version_response(
             version=IGNIS_VERSION,
             build=build_id(),
@@ -1751,6 +1762,7 @@ class IgnisAIService:
             embeddings_model=os.getenv("EMBEDDINGS_MODEL", LOCAL_EMBEDDING_MODEL),
             system_count=len(self._active_system_catalog.available_systems()),
             game_title_count=self._active_game_index.title_count,
+            web_search_status=breaker.status_label("duckduckgo", web_enabled),
         )
 
     def _intercept_with_topic(

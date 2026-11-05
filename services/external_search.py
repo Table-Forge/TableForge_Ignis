@@ -79,6 +79,13 @@ class CircuitBreaker:
                 self._failures[source],
             )
 
+    def status_label(self, source: str, enabled: bool = True) -> str:
+        if not enabled:
+            return "desativado"
+        if self.is_open(source):
+            return "pausado (circuit breaker aberto)"
+        return "ativo"
+
 
 breaker = CircuitBreaker(
     failure_threshold=int(os.getenv("EXTERNAL_SEARCH_FAILURE_THRESHOLD", "2")),
@@ -134,14 +141,16 @@ async def search_duckduckgo(question: str, timeout_seconds: float) -> List[Docum
 
 async def _guarded_search(source: str, searcher: Searcher, question: str, timeout_seconds: float) -> List[Document]:
     if breaker.is_open(source):
+        logger.info("Busca externa [%s] ignorada (circuit breaker aberto) para: %s", source, question)
         return []
     try:
         docs = await asyncio.wait_for(searcher(question, timeout_seconds), timeout=timeout_seconds)
     except Exception as error:
         breaker.record_failure(source)
-        logger.debug("Fonte externa %s indisponível: %s", source, error)
+        logger.warning("Fonte externa [%s] indisponível para '%s': %s", source, question, error)
         return []
     breaker.record_success(source)
+    logger.info("Busca externa [%s] retornou %d resultado(s) para: %s", source, len(docs), question)
     return docs
 
 

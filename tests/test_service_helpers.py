@@ -124,6 +124,22 @@ class ExternalSearchTests(unittest.TestCase):
         self.assertEqual(_prepare_open5e_query("teste contra a morte"), "death")
         self.assertEqual(_prepare_open5e_query("grapple"), "grapple")
 
+    def test_retrieve_calls_external_search_when_system_is_not_indexed_locally(self):
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf"])
+        service.enable_web_search = True
+        service.enable_duckduckgo = True
+        fallback_docs = [Document(page_content="x", metadata={"source": f"doc_{i}.pdf"}) for i in range(5)]
+        web_doc = Document(page_content="[Fonte Web RPG: Tormenta | URL: https://exemplo.com]\nRegras", metadata={"source": "https://exemplo.com"})
+        with patch.object(service, "_asearch_vector_store", new=AsyncMock(return_value=fallback_docs)), patch(
+            "services.ai_service.fetch_external_docs",
+            new=AsyncMock(return_value=[web_doc]),
+        ) as ext_mock:
+            docs, topic = asyncio.run(service._aretrieve("Como funciona a magia em Tormenta 20?", False, None))
+        ext_mock.assert_awaited_once()
+        self.assertIn(web_doc, docs)
+        self.assertEqual(topic.system, "tormenta")
+
 
 class PersonalityPromptTests(unittest.TestCase):
     def test_legacy_template_with_context_section_is_trimmed(self):
@@ -624,6 +640,7 @@ class VersionInterceptTests(unittest.TestCase):
         self.assertIn("versão 1.1.0 (build 8f94a0d)", response.answer)
         self.assertIn("multilingual-e5-small", response.answer)
         self.assertIn("2 sistemas de RPG", response.answer)
+        self.assertIn("Busca web (DuckDuckGo): ativo", response.answer)
 
     def test_version_question_is_not_intercepted_outside_the_panel(self):
         service = self.service()
