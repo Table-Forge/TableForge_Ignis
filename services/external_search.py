@@ -2,11 +2,13 @@ import asyncio
 import logging
 import os
 import time
-from typing import Awaitable, Callable, Dict, List, Tuple
+from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 import re
 from langchain_core.documents import Document
+
+from services.bgg_search import search_bgg
 
 logger = logging.getLogger("ignis.external_search")
 
@@ -154,9 +156,19 @@ async def _guarded_search(source: str, searcher: Searcher, question: str, timeou
     return docs
 
 
-async def fetch_external_docs(question: str, include_duckduckgo: bool) -> List[Document]:
+async def fetch_external_docs(
+    question: str,
+    include_duckduckgo: bool,
+    game_title: Optional[str] = None,
+    include_bgg: bool = True,
+) -> List[Document]:
     timeout_seconds = resolve_timeout_seconds()
     searchers: List[Tuple[str, Searcher]] = [("open5e", search_open5e)]
+    if include_bgg:
+        async def _bgg_searcher(q: str, t: float) -> List[Document]:
+            return await search_bgg(q, t, game_title=game_title, include_rules_forum=True)
+
+        searchers.append(("bgg", _bgg_searcher))
     if include_duckduckgo:
         searchers.append(("duckduckgo", search_duckduckgo))
 

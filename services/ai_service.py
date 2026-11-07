@@ -658,6 +658,13 @@ BOARDGAME_CAPABILITY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+BOARDGAME_SPEC_PATTERN = re.compile(
+    r"\b(?:quantos\s+jogadores|minimo\s+de\s+jogadores|maximo\s+de\s+jogadores|numero\s+de\s+jogadores|"
+    r"tempo\s+de\s+(?:jogo|partida)|quanto\s+tempo\s+(?:dura|leva)|duracao\s+da\s+partida|"
+    r"complexidade|peso\s+do\s+jogo|idade\s+minima|ficha\s+tecnica)\b",
+    re.IGNORECASE,
+)
+
 AMBIGUOUS_MECHANICS = [
     (re.compile(r"\b(teste\s+de\s+morte|salvaguarda\s+contra\s+a\s+morte)\b", re.IGNORECASE), "teste de morte"),
     (re.compile(r"\b(como\s+funciona\s+o\s+combate|regras\s+de\s+combate|fase\s+de\s+combate)\b", re.IGNORECASE), "combate"),
@@ -1657,16 +1664,30 @@ class IgnisAIService:
         filtered_miss = len(documents) < 3
         unindexed_system = bool(active_system and not catalog.sources_for(active_system))
         unindexed_game = bool(active_game and self._active_game_index.filter_for(active_game) is None)
+        wants_game_specs = bool(active_game and BOARDGAME_SPEC_PATTERN.search(strip_accents(question.lower())))
         if filtered_miss and filter_dict is not None:
             fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=self.retrieval_fetch_k)
             if fallback_docs:
                 documents = fallback_docs
         documents = await self._arerank_and_trim(retrieval_query, documents)
-        if (filtered_miss or unindexed_system or unindexed_game) and getattr(self, "enable_web_search", False):
-            external_docs = await fetch_external_docs(
-                retrieval_query,
-                include_duckduckgo=getattr(self, "enable_duckduckgo", True),
-            )
+        if (filtered_miss or unindexed_system or unindexed_game or wants_game_specs) and getattr(self, "enable_web_search", False):
+            ext_kwargs = {"include_duckduckgo": getattr(self, "enable_duckduckgo", True)}
+            if active_game:
+                ext_kwargs["game_title"] = active_game
+            external_docs = await fetch_external_docs(retrieval_query, **ext_kwargs)
+            if unindexed_game and active_game and external_docs:
+                for ext_doc in external_docs:
+                    alt_names = ext_doc.metadata.get("alternate_names") if isinstance(ext_doc.metadata, dict) else None
+                    if alt_names:
+                        bridged_title = self._active_game_index.register_aliases([active_game, *alt_names])
+                        if bridged_title:
+                            active_game = bridged_title
+                            bridged_filter = self._active_game_index.filter_for(bridged_title)
+                            if bridged_filter is not None:
+                                bridged_docs = await self._asearch_vector_store(retrieval_query, bridged_filter, k=self.retrieval_fetch_k)
+                                if bridged_docs:
+                                    documents = await self._arerank_and_trim(retrieval_query, bridged_docs)
+                            break
             documents.extend(external_docs)
         return documents, self._topic_payload(active_system, active_game)
 

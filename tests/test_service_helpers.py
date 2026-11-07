@@ -852,3 +852,101 @@ class DiceRollTests(unittest.TestCase):
         self.assertGreaterEqual(added, 2)
         self.assertIn("KazadorTeste", RACE_NAME_POOLS["anao"].male)
         self.assertIn("HammerforgeTeste", RACE_NAME_POOLS["anao"].surnames)
+
+
+class BggSearchTests(unittest.TestCase):
+    def test_parses_bgg_search_and_thing_xml_with_stats_and_aliases(self):
+        from services.bgg_search import (
+            format_bgg_item_document,
+            parse_bgg_forum_threads_xml,
+            parse_bgg_forumlist_xml,
+            parse_bgg_search_xml,
+            parse_bgg_thing_xml,
+            parse_bgg_thread_xml,
+        )
+
+        search_xml = """<?xml version="1.0" encoding="utf-8"?>
+        <items total="2">
+            <item type="boardgameexpansion" id="999"><name type="primary" value="Catan: Cities &amp; Knights"/></item>
+            <item type="boardgame" id="13"><name type="primary" value="CATAN"/><yearpublished value="1995"/></item>
+        </items>"""
+        candidates = parse_bgg_search_xml(search_xml, target_query="Catan")
+        self.assertEqual(candidates[0], ("13", "boardgame", "CATAN"))
+
+        thing_xml = """<?xml version="1.0" encoding="utf-8"?>
+        <items>
+            <item type="boardgame" id="13">
+                <name type="primary" value="CATAN"/>
+                <name type="alternate" value="Os Colonizadores de Catan"/>
+                <name type="alternate" value="The Settlers of Catan"/>
+                <yearpublished value="1995"/>
+                <minplayers value="3"/>
+                <maxplayers value="4"/>
+                <playingtime value="120"/>
+                <minplaytime value="60"/>
+                <maxplaytime value="120"/>
+                <minage value="10"/>
+                <description>Troque recursos e construa estradas.&amp;#10;Vença com 10 pontos.</description>
+                <link type="boardgamecategory" id="1026" value="Negotiation"/>
+                <link type="boardgamemechanic" id="2072" value="Dice Rolling"/>
+                <statistics>
+                    <ratings>
+                        <average value="7.10"/>
+                        <averageweight value="2.29"/>
+                    </ratings>
+                </statistics>
+            </item>
+        </items>"""
+        items = parse_bgg_thing_xml(thing_xml)
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertEqual(item.primary_name, "CATAN")
+        self.assertIn("Os Colonizadores de Catan", item.alternate_names)
+        self.assertEqual(item.min_players, 3)
+        self.assertEqual(item.max_players, 4)
+        self.assertAlmostEqual(item.average_weight, 2.29)
+
+        doc = format_bgg_item_document(item)
+        self.assertIn("3 a 4 jogadores", doc.page_content)
+        self.assertIn("60 a 120 min", doc.page_content)
+        self.assertIn("2.29 / 5.00", doc.page_content)
+        self.assertEqual(doc.metadata["source"], "https://boardgamegeek.com/boardgame/13")
+
+        forumlist_xml = """<forums type="thing" id="13">
+            <forum id="10" title="Reviews"/>
+            <forum id="67" title="Rules"/>
+        </forums>"""
+        self.assertEqual(parse_bgg_forumlist_xml(forumlist_xml), "67")
+
+        forum_xml = """<forum id="67" title="Rules">
+            <threads>
+                <thread id="100" subject="Robber and knight card before roll" numarticles="5"/>
+                <thread id="101" subject="Box insert size" numarticles="2"/>
+            </threads>
+        </forum>"""
+        threads = parse_bgg_forum_threads_xml(forum_xml, question="como funciona o robber e knight?")
+        self.assertEqual(threads[0][0], "100")
+
+        thread_xml = """<thread id="100">
+            <subject>Robber and knight card before roll</subject>
+            <articles>
+                <article id="1" username="designer"><body>You may play a Knight card before rolling the dice.</body></article>
+            </articles>
+        </thread>"""
+        subject, posts = parse_bgg_thread_xml(thread_xml)
+        self.assertEqual(subject, "Robber and knight card before roll")
+        self.assertEqual(len(posts), 1)
+        self.assertIn("designer", posts[0])
+
+    def test_game_index_bridges_aliases_from_bgg_to_ludopedia_sources(self):
+        index = GameTitleIndex(
+            [
+                SourceRecord("ludopedia_77", "A Resistência - Manual de Regras", "Regras"),
+            ]
+        )
+        self.assertIsNone(index.filter_for("The Resistance"))
+        canonical = index.register_aliases(["The Resistance", "A Resistência", "La Résistance"])
+        self.assertEqual(canonical, "A Resistência")
+        self.assertEqual(index.filter_for("The Resistance"), {"source": {"$in": ["ludopedia_77"]}})
+        self.assertEqual(index.find_in_text("como funciona o jogo The Resistance?"), "A Resistência")
+

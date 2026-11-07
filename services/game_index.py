@@ -164,3 +164,40 @@ class GameTitleIndex:
         resolved = self.resolve(title) if title else None
         sources = self.sources_for(resolved)
         return {"source": {"$in": sources}} if sources else None
+
+    def resolve_any(self, candidates: Iterable[str]) -> Optional[str]:
+        for candidate in candidates:
+            if not candidate:
+                continue
+            for variant in self._title_variants(candidate):
+                key = normalize_title(variant)
+                if key in self._display_by_key:
+                    return self._display_by_key[key]
+        for candidate in candidates:
+            if not candidate:
+                continue
+            resolved = self.resolve(candidate)
+            if resolved and self.sources_for(resolved):
+                return resolved
+        return None
+
+    def register_aliases(self, candidates: Iterable[str]) -> Optional[str]:
+        candidate_list = [c.strip() for c in candidates if c and c.strip()]
+        canonical = self.resolve_any(candidate_list)
+        if not canonical:
+            return None
+        sources = self.sources_for(canonical)
+        if not sources:
+            return None
+        added = False
+        for alias in candidate_list:
+            for variant in self._title_variants(alias):
+                key = normalize_title(variant)
+                if not self._is_indexable(key) or key in self._sources_by_key:
+                    continue
+                self._sources_by_key[key] = list(sources)
+                self._display_by_key[key] = canonical
+                added = True
+        if added:
+            self._keys_by_length = sorted(self._sources_by_key, key=len, reverse=True)
+        return canonical
