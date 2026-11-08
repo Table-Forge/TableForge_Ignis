@@ -34,7 +34,7 @@ from services.config_store import ConfigStore
 from services.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
 from services.external_search import breaker, fetch_external_docs
 from services.provider_catalog import PROVIDER_NAMES
-from services.game_index import MAX_PARTIAL_MATCHES, GameTitleIndex, boardgame_filter, load_source_records
+from services.game_index import MAX_PARTIAL_MATCHES, PARTIAL_STOP_WORDS, GameTitleIndex, boardgame_filter, load_source_records
 from services.version import IGNIS_VERSION, build_id
 from services.query_router import QueryRouter, RouteDecision
 from services.reranker import Reranker, build_reranker, cap_per_source
@@ -585,8 +585,19 @@ IGNIS_GAME_PATTERNS = [
 
 GAME_TITLE_LEADING_STOP_WORDS = {
     "entao", "que", "de", "do", "da", "dos", "das", "pra", "pro", "para", "e", "mas", "agora", "mesmo",
-    "ai", "so", "tambem", "ja", "ne", "porem", "com", "sem", "em", "no", "na", "ou", "se",
+    "ai", "so", "tambem", "ja", "ne", "porem", "com", "sem", "em", "no", "na", "ou", "se", "esse", "essa",
+    "este", "esta", "desse", "dessa", "deste", "desta", "nesse", "nessa", "neste", "nesta", "aquele", "aquela",
+    "daquele", "daquela", "naquele", "naquela", "outro", "outra", "um", "uma", "meu", "minha", "nosso", "nossa",
+    "qual", "quais", "quem", "onde", "quando", "como", "porque", "por", "aqui", "ali", "la", "hoje", "sempre",
+    "nunca", "basico", "basica", "base",
 }
+
+ANAPHORIC_TOPIC_PATTERN = re.compile(
+    r"\b(?:dess[ea]|dest[ea]|ness[ea]|nest[ea]|daquel[ea]|naquel[ea]|d?o\s+mesmo|d?o\s+proprio)\s+"
+    r"(?:jogo|board\s*game|boardgame|sistema|rpg|manual|livro|compendio|aventura|campanha|mesa)\b"
+    r"|\b(?:nele|nela)\b",
+    re.IGNORECASE,
+)
 
 CATEGORY_SWITCH_PATTERN = re.compile(
     r"\b(?:nao\s+(?:e|era|seria|to\s+falando|estou\s+falando)\s+(?:d[oe]\s+|sobre\s+(?:o\s+)?)?rpg|boar?d\s*games?|jogos?\s+de\s+tabuleiro)\b",
@@ -684,10 +695,14 @@ def clean_game_title(title: str) -> Optional[str]:
     cleaned = re.sub(r"^(?:o|a|os|as|um|uma)\s+", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s+(?:por\s+favor|pfv|valeu|obrigado)$", "", cleaned, flags=re.IGNORECASE)
     cleaned_lower = strip_accents(cleaned.lower())
-    if cleaned_lower in BOARDGAME_GENERIC_TERMS:
+    if (
+        cleaned_lower in BOARDGAME_GENERIC_TERMS
+        or ANAPHORIC_TOPIC_PATTERN.search(cleaned_lower)
+        or detect_ambiguous_mechanic(f"regras de {cleaned_lower}") is not None
+    ):
         return None
-    first_word = cleaned_lower.split()[:1]
-    if not first_word or first_word[0] in GAME_TITLE_LEADING_STOP_WORDS:
+    words = re.findall(r"[a-z0-9]+", cleaned_lower)
+    if not words or words[0] in GAME_TITLE_LEADING_STOP_WORDS or all(word in PARTIAL_STOP_WORDS for word in words):
         return None
     if len(cleaned) < 2 or len(cleaned) > 50:
         return None
@@ -1493,23 +1508,14 @@ class IgnisAIService:
             return IgnisTopic()
         return self._topic_payload(topic.system, topic.game_title)
 
-    def _resolve_active_topic(
+    def _resolve_inherited_topic(
         self,
-        question: str,
         history: Optional[List[ChatTurn]],
-        topic: Optional[IgnisTopic] = None,
+        topic: Optional[IgnisTopic],
+        negated_system: Optional[str],
+        switches_category: bool,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         catalog = self._active_system_catalog
-        negated_system = catalog.detect_negated(question)
-        direct_system = catalog.detect(question)
-        direct_game = self._active_game_index.find_in_text(question) or extract_game_from_text(question, USER_GAME_PATTERNS)
-        switches_category = CATEGORY_SWITCH_PATTERN.search(strip_accents(question.lower())) is not None
-
-        if direct_game and (switches_category or not direct_system):
-            return None, direct_game, negated_system
-        if direct_system and not switches_category:
-            return direct_system, None, negated_system
-
         if topic is not None:
             if topic.system and topic.system != negated_system and catalog.sources_for(topic.system):
                 if switches_category:
@@ -1519,7 +1525,7 @@ class IgnisAIService:
                 return None, topic.game_title, negated_system
 
         if not history:
-            return None, None, negated_system or direct_system
+            return None, None, negated_system
 
         for turn in reversed(history):
             if turn.role == "user":
@@ -1528,7 +1534,7 @@ class IgnisAIService:
                     if switches_category:
                         return None, None, turn_system
                     return turn_system, None, negated_system
-                turn_game = extract_game_from_text(turn.text, USER_GAME_PATTERNS)
+                turn_game = self._active_game_index.find_in_text(turn.text) or extract_game_from_text(turn.text, USER_GAME_PATTERNS)
                 if turn_game:
                     return None, turn_game, negated_system
             elif turn.role in ("ignis", "assistant"):
@@ -1544,6 +1550,38 @@ class IgnisAIService:
                     return None, turn_game, negated_system
 
         return None, None, negated_system
+
+    def _resolve_active_topic(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic] = None,
+    ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        catalog = self._active_system_catalog
+        normalized = strip_accents(question.lower())
+        negated_system = catalog.detect_negated(question)
+        direct_system = catalog.detect(question)
+        switches_category = CATEGORY_SWITCH_PATTERN.search(normalized) is not None
+        inherited_system, inherited_game, inherited_negated = self._resolve_inherited_topic(
+            history, topic, negated_system, switches_category
+        )
+
+        if ANAPHORIC_TOPIC_PATTERN.search(normalized) and not switches_category and (inherited_system or inherited_game):
+            return inherited_system, inherited_game, inherited_negated
+
+        direct_game = self._active_game_index.find_in_text(question)
+        if not direct_game and not (inherited_system or inherited_game):
+            direct_game = extract_game_from_text(question, USER_GAME_PATTERNS)
+
+        if direct_game and (switches_category or not direct_system):
+            return None, direct_game, negated_system
+        if direct_system and not switches_category:
+            return direct_system, None, negated_system
+
+        if inherited_system or inherited_game or inherited_negated:
+            return inherited_system, inherited_game, inherited_negated
+
+        return None, None, negated_system or direct_system
 
     def _check_conversational_intercept(
         self,

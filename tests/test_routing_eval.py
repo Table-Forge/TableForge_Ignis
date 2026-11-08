@@ -46,6 +46,8 @@ GAME_RECORDS = [
     SourceRecord("ludopedia_3", "Alien: Fate of the Nostromo - Manual em Português", "Regras"),
     SourceRecord("ludopedia_4", "The Elder Scrolls V: Skyrim – The Adventure Game - Livro de Regras - INGLES", "Regras"),
     SourceRecord("ludopedia_5", "The Elder Scrolls V: Skyrim – The Adventure Game - Tutorial PT-BR", "Regras"),
+    SourceRecord("ludopedia_6", "Vamos Dia - Manual de regras.", "Regras"),
+    SourceRecord("ludopedia_7", "The Elder Scrolls: Betrayal of the Second Era - Livro de Regras - Asmodee - PT-BR", "Regras"),
 ]
 
 DEFAULT_EXPECTATION = {"casual": False, "intercept": None, "system": None, "game": None, "negated": None, "platform": False}

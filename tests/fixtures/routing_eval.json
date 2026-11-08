@@ -49,5 +49,6 @@
   {"question": "quem começa: Ana, Bruno, Carlos", "expect": {"intercept": "dice_roll"}},
   {"question": "ordem de turno: Ana, Bruno, Carlos", "expect": {"intercept": "dice_roll"}},
   {"question": "gera um nome de taverna", "expect": {"intercept": "dice_roll"}},
-  {"question": "ignis, me da uma ideia de nome de tabaxi", "expect": {"intercept": "dice_roll"}}
+  {"question": "ignis, me da uma ideia de nome de tabaxi", "expect": {"intercept": "dice_roll"}},
+  {"question": "esquece, vamos manter no basico. quero as regras de necromancia desse jogo", "topic": {"game_title": "The Elder Scrolls: Betrayal of the Second Era"}, "expect": {"game": "The Elder Scrolls: Betrayal of the Second Era", "query_contains": "The Elder Scrolls: Betrayal of the Second Era"}}
 ]

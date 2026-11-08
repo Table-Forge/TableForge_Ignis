@@ -161,6 +161,7 @@ class GameTitleIndexTests(unittest.TestCase):
                 SourceRecord("ludopedia_2", "Catan: Seafarers - Manual Devir", "Regras Traduzidas"),
                 SourceRecord("ludopedia_3", "Terraforming Mars - Manual em português", "Regras"),
                 SourceRecord("ludopedia_4", "Magia - Manual de regras", "Regras"),
+                SourceRecord("ludopedia_5", "Vamos Dia - Manual de regras", "Regras"),
                 SourceRecord("DnD Livro do Jogador 5e.pdf", "DnD Livro do Jogador 5e", None),
             ]
         )
@@ -170,6 +171,9 @@ class GameTitleIndexTests(unittest.TestCase):
         self.assertEqual(self.index.find_in_text("regras do catan"), "CATAN")
         self.assertIsNone(self.index.find_in_text("como funciona a magia?"))
         self.assertIsNone(self.index.find_in_text("terraforming"))
+        self.assertIsNone(
+            self.index.find_in_text("esquece, vamos manter no basico. quero as regras de necromancia desse jogo")
+        )
 
     def test_resolves_typos_and_builds_source_filter(self):
         self.assertEqual(self.index.resolve("terraformin mars"), "Terraforming Mars")
@@ -261,6 +265,16 @@ class ConversationTopicTests(unittest.TestCase):
         self.assertEqual(service._resolve_active_topic("e no pathfinder?", history, topic), ("pathfinder", None, None))
         self.assertEqual(service._resolve_active_topic("não seria do rpg, seria do boardgame", None, topic), (None, None, "dnd5e"))
         self.assertEqual(service._resolve_active_topic("e as cartas?", None, IgnisTopic(game_title="Catan")), (None, "Catan", None))
+        service.game_index = GameTitleIndex([SourceRecord("ludopedia_5", "Vamos Dia - Manual de regras", "Regras")])
+        elder_scrolls_topic = IgnisTopic(game_title="The Elder Scrolls: Betrayal of the Second Era")
+        self.assertEqual(
+            service._resolve_active_topic(
+                "esquece, vamos manter no basico. quero as regras de necromancia desse jogo",
+                None,
+                elder_scrolls_topic,
+            ),
+            (None, "The Elder Scrolls: Betrayal of the Second Era", None),
+        )
 
     def test_intercepts_and_fallback_carry_the_topic(self):
         service = bare_service()

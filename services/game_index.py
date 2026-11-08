@@ -19,16 +19,31 @@ GENERIC_TITLE_WORDS = {
     "aventuras", "mesa", "rpg", "monstros", "monstro", "dragoes", "dragao", "magia", "magias", "combate",
     "batalha", "heroi", "herois", "reino", "reinos", "cidade", "castelo", "floresta", "mundo", "tempo",
     "turno", "rodada", "pontos", "vitoria", "expansao", "edicao", "classico", "familia", "party", "quiz",
+    "quando", "nada", "acho", "terra", "historia", "masmorra", "portal", "chaves", "ritual", "talento",
 }
 
 PARTIAL_STOP_WORDS = GENERIC_TITLE_WORDS | {
     "quais", "quantos", "sobre", "tabuleiro", "boardgame", "boardgames", "games", "board", "manuais", "livro",
     "livros", "partida", "jogar", "jogamos", "conhece", "existe", "existem", "ignis", "forja", "mestre",
     "personagem", "personagens", "ficha", "fichas", "funciona", "preparacao", "pontuacao", "versao", "ingles",
+    "vamos", "quero", "queria", "esquece", "manter", "basico", "basica", "desse", "dessa", "deste", "desta",
+    "nesse", "nessa", "neste", "nesta", "daquele", "daquela", "naquele", "naquela", "aquele", "aquela",
+    "outro", "outra", "outros", "outras", "mesmo", "mesma", "agora", "antes", "depois", "ainda", "tambem",
+    "muito", "pouco", "todos", "todas", "algum", "alguma", "nenhum", "nenhuma", "preciso", "ajuda", "explica",
+    "explicar", "mostrar", "mostra", "saber", "sabem", "tenho", "tinha", "estou", "estava", "fazer", "feito",
+    "posso", "podem", "falar", "falando", "entao", "porque", "onde", "quem", "qual", "como", "necromancia",
+    "atributo", "atributos", "pericia", "pericias", "habilidade", "habilidades", "classe", "classes",
+    "iniciativa", "movimento", "descanso", "ataque", "defesa",
 }
 
 GAME_CUE_PATTERN = re.compile(
     r"\b(?:jogo|jogos|jogadores|boardgame|boardgames|board\s*games?|tabuleiro|manual|regras|joga|jogar|jogamos|cartas|partida|expansao)\b"
+)
+
+PARTIAL_CANDIDATE_PATTERN = re.compile(
+    r"\b(?:board\s*games?|boardgames?|jogos?(?:\s+de\s+tabuleiro)?|manua(?:l|is)|regras|joga|jogar|jogamos|sobre|conhece|partida)\s+"
+    r"(?:(?:o|a|os|as|do|da|dos|das|de|no|na|nos|nas|sobre|para|pro|pra)\s+)*"
+    r"([a-z0-9]+(?:\s+[a-z0-9]+){0,4})"
 )
 
 
@@ -132,12 +147,13 @@ class GameTitleIndex:
         return None
 
     def _find_partial_in_text(self, normalized: str) -> Optional[str]:
-        for word in normalized.split():
-            if len(word) < MIN_PARTIAL_WORD_LENGTH or word in PARTIAL_STOP_WORDS:
-                continue
-            matches = self.search(word, limit=MAX_PARTIAL_MATCHES + 1)
-            if 0 < len(matches) <= MAX_PARTIAL_MATCHES:
-                return word.capitalize()
+        for match in PARTIAL_CANDIDATE_PATTERN.finditer(normalized):
+            for word in match.group(1).split():
+                if len(word) < MIN_PARTIAL_WORD_LENGTH or word in PARTIAL_STOP_WORDS:
+                    continue
+                matches = self.search(word, limit=MAX_PARTIAL_MATCHES + 1)
+                if 0 < len(matches) <= MAX_PARTIAL_MATCHES:
+                    return word.capitalize()
         return None
 
     def resolve(self, title: str) -> Optional[str]:
