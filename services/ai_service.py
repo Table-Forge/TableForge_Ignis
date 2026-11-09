@@ -119,6 +119,25 @@ PLATFORM_KEYWORDS = (
     "organizador",
     "evento",
     "eventos",
+    "boardgame",
+    "boardgames",
+    "jogo de tabuleiro",
+    "jogos de tabuleiro",
+    "mesa de tabuleiro",
+    "mesas de tabuleiro",
+    "minhas mesas de tabuleiro",
+    "criar mesa de tabuleiro",
+    "partida de tabuleiro",
+    "placar",
+    "placar ao vivo",
+    "pontuação",
+    "pontuacao",
+    "ludopedia",
+    "bgg",
+    "boardgamegeek",
+    "jogos que vou levar",
+    "levar jogos",
+    "explica regras",
     "feedback",
     "reportar bug",
     "relatar problema",
@@ -126,6 +145,9 @@ PLATFORM_KEYWORDS = (
     "sugestao",
     "suporte",
     "termos",
+    "termos de uso",
+    "termos e condições",
+    "termos e condicoes",
     "tema",
     "idioma",
     "senha",
@@ -134,6 +156,12 @@ PLATFORM_KEYWORDS = (
     "co-mestre",
     "sessão",
     "agendar sessão",
+    "chat da reserva",
+    "chat do feedback",
+    "chat da campanha",
+    "conversa direta",
+    "chat direto",
+    "lista de espera",
 )
 
 CASUAL_CONVERSATION_WORDS = {
@@ -209,17 +237,19 @@ ADDRESS_STOP_WORDS = {
 TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação, Telas e Funcionalidades Mobile]
 
 1. NAVEGAÇÃO PRINCIPAL DO APLICATIVO (AS 5 ABAS INFERIORES):
-- Aba Início (Home): exibe sua saudação de aventureiro, carrossel de destaques/banners, atalhos rápidos para criar ou explorar campanhas/personagens/espaços, lista dos próximos eventos da comunidade e o Banner de Feedback rápido.
-- Aba Mensagens: reúne suas conversas privadas 1:1 com amigos, chats em grupo e os chats exclusivos das campanhas das quais você participa.
-- Aba Explorar (botão central em destaque na barra inferior): ao tocar no botão central, abre o menu em arco (ExploreArcOverlay) permitindo alternar entre 3 categorias de busca:
-  • Campanhas: busque mesas abertas por nome, filtre por status (Disponíveis ou Solicitadas) e veja recomendações dentro do seu raio de distância configurado.
-  • Eventos: encontre encontros de RPG, torneios e sessões abertas da comunidade.
-  • Espaços: descubra lojas parceiras, ludotecas, cafés e tavernas no mapa.
-- Aba Notificações: central de alertas sobre pedidos de vaga na sua campanha, aprovação/recusa de entrada em mesas, status de reservas de espaço físico, mensagens e lembretes de sessões agendadas.
-- Aba Perfil: exibe seu avatar, capa, insígnia de perfil (Aventureiro ou Organizador de Espaço), barra de estatísticas, o botão de Configurações (ícone de engrenagem no topo) e as sub-abas:
+- Aba Início (Home): exibe sua saudação de aventureiro, carrossel de destaques/banners, atalhos rápidos para criar ou explorar campanhas/personagens/mesas de tabuleiro/espaços, lista dos próximos eventos da comunidade e o Banner de Feedback rápido.
+- Aba Mensagens: reúne suas conversas privadas 1:1 com amigos (chat direto), chats em grupo e os chats exclusivos das campanhas das quais você participa.
+- Aba Explorar (botão central em destaque na barra inferior): ao tocar no botão central, abre o menu em arco (ExploreArcOverlay) permitindo alternar entre 4 categorias de busca:
+  • Campanhas: busque mesas abertas de RPG por nome, filtre por status (Disponíveis ou Solicitadas) e veja recomendações dentro do seu raio de distância configurado.
+  • Eventos: encontre encontros de RPG, torneios e sessões abertas da comunidade, com filtros por modalidade (Online ou Presencial) e tags temáticas.
+  • Jogos de Tabuleiro: descubra mesas abertas de jogos de tabuleiro, filtre por modalidade (Todas, Online ou Presencial), nível de experiência (Iniciante, Casual, Experiente, Pesado), mesas que acolhem novatos ensinando regras ("Explica Regras") e mesas próximas com raio de proximidade em km.
+  • Espaços: descubra lojas parceiras, ludotecas, cafés e tavernas no mapa com detalhes de comodidades e mesas disponíveis.
+- Aba Notificações: central de alertas sobre pedidos de vaga na sua campanha ou mesa de tabuleiro, aprovação/recusa de entrada em mesas, status de reservas de espaço físico, mensagens e lembretes de sessões agendadas.
+- Aba Perfil: exibe seu avatar, capa, insígnia de perfil (Aventureiro, Organizador de Espaço ou Administrador), barra de estatísticas, o botão de Configurações (ícone de engrenagem no topo) e as sub-abas:
   • Personagens: lista todas as suas fichas de heróis e permite criar novos personagens.
   • Campanhas: lista as campanhas que você mestra ou joga e permite criar novas campanhas.
   • Eventos: lista os eventos em que você confirmou presença ou criou.
+  • Mesas de Tabuleiro: lista as mesas de jogos de tabuleiro que você organiza ou participa e permite criar novas mesas.
   • Reservas: lista seus agendamentos de mesas físicas em lojas parceiras e dá acesso ao chat direto com o estabelecimento.
   • Meu Espaço (visível para contas de Organizador/Lojista): gerencia seu estabelecimento parceiro e mesas físicas.
 
@@ -239,12 +269,32 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
 - Por Link de Convite ou QR Code (Campanhas Privadas ou Públicas):
   • Abra o link compartilhado pelo Mestre (app.tableforge.com/invite/{token}) ou escaneie o QR Code da campanha para ver o resumo da mesa e entrar diretamente.
 
-4. COMO FUNCIONA O MATCHMAKING E AS PREFERÊNCIAS DE JOGO:
+4. MESAS DE JOGOS DE TABULEIRO E PLACARES AO VIVO (BOARDGAMES & MATCHES):
+- Como criar uma Mesa de Tabuleiro:
+  • Onde acessar: vá na aba Perfil → sub-aba Mesas de Tabuleiro → botão "Criar Mesa" (ou pela aba Explorar → Jogos de Tabuleiro).
+  • Informações Básicas e Capa: defina o título da mesa, envie uma imagem de capa e descreva a proposta da jogatina.
+  • Jogos da Mesa (Catálogo Híbrido): busque títulos integrados ao acervo nacional da Ludopedia (com títulos e regras em português) e com fallback para BoardGameGeek (BGG). Ao selecionar o jogo principal, o aplicativo preenche automaticamente a recomendação de mínimo e máximo de jogadores da ficha técnica.
+  • Modalidade e Local: escolha entre Presencial (selecionando um Espaço Parceiro cadastrado ou informando endereço próprio, com máscara de privacidade que protege o endereço exato até o jogador ser aprovado) ou Online.
+  • Data, Horário e Vagas: defina data, horários de início e término e o limite de vagas (o anfitrião ocupa 1 vaga).
+  • Estilo e Regras: configure o nível de experiência (Iniciante, Casual, Experiente ou Pesado), se o anfitrião ensina as regras na mesa ("Explica Regras") e se a entrada de jogadores requer aprovação prévia ("Requer Aprovação").
+- Como participar de uma Mesa de Tabuleiro:
+  • Vá na aba central Explorar → escolha Jogos de Tabuleiro.
+  • Abra a mesa desejada e toque em "Participar da Mesa".
+  • Jogos que Vou Levar: indique quais jogos do seu acervo pessoal você pretende levar para compartilhar na mesa.
+  • Se a mesa exigir aprovação, o anfitrião receberá a notificação para aprovar ou recusar sua entrada.
+- Partidas e Placar ao Vivo em Tempo Real (SignalR):
+  • Durante a sessão, o anfitrião ou qualquer jogador aprovado pode iniciar uma Partida vinculada à mesa.
+  • Participantes da Partida: selecione os membros aprovados da mesa e adicione convidados avulsos sem conta (até 20 participantes).
+  • Modos de Pontuação: registre pontos rodada a rodada com recálculo automático da pontuação ou lance os valores finais diretamente.
+  • Condição de Vitória: configure se o vencedor é quem somar maior pontuação (padrão) ou menor pontuação (para jogos em que menos pontos vencem).
+  • Sincronização ao Vivo: todos os participantes acompanham o placar atualizado em tempo real na tela da partida via SignalR.
+
+5. COMO FUNCIONA O MATCHMAKING E AS PREFERÊNCIAS DE JOGO:
 - Onde configurar: no primeiro acesso (onboarding) ou a qualquer momento em Perfil → Configurações (engrenagem) → Preferências de Jogo.
 - O que você define: Sistemas de RPG favoritos (+30 pts), Dias da semana livres para jogar (+25 pts), Modalidade Online/Presencial/Ambos (+20 pts), Raio máximo de distância em km para mesas presenciais (padrão 30 km), Estilo de Jogo favorito (+15 pts) e Nível de Experiência (+10 pts).
 - O TableForge cruza seus dados com as mesas abertas e calcula um Match Score de 0% a 100%, priorizando as campanhas ideais para você.
 
-5. COMO CRIAR E GERENCIAR FICHAS DE PERSONAGEM:
+6. COMO CRIAR E GERENCIAR FICHAS DE PERSONAGEM:
 - Onde acessar: aba Perfil → sub-aba Personagens → botão "Criar Meu Personagem".
 - Estrutura da Ficha em Abas:
   • Aba Geral (Conceito e Aparência): Nome do personagem, Sistema de RPG, Raça, Classe, Alinhamento Moral, Nível, foto de avatar/capa e Biografia/Histórico (antecedentes, motivações, medos e virtudes).
@@ -252,21 +302,22 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
   • Aba Perícias e Talentos: perícias oficiais do sistema vinculadas aos atributos ou criação de perícias customizadas (CustomName).
   • Aba Inventário e Equipamentos: itens divididos em Armas, Armaduras, Consumíveis, Itens-Chave e Diversos, com controle de quantidade, peso e marcação de item equipado (IsEquipped).
 
-6. BANDEJA DE DADOS 3D (DICE TRAY) E APARÊNCIA DOS DADOS:
+7. BANDEJA DE DADOS 3D (DICE TRAY) E APARÊNCIA DOS DADOS:
 - O app possui simulação física 3D completa para dados poliédricos (d4, d6, d8, d10, d100, d12 e d20), permitindo rolar localmente ou transmitir o resultado no chat/feed da sessão da campanha.
 - Como personalizar seus dados: vá em Perfil → Configurações (engrenagem) → seção Aparência → "Aparência dos Dados". Lá você escolhe o Tema de Cores (ColorTheme: Padrão, Obsidiana, Fogo de Dragão, Celestial, etc.) e o Ícone de Crítico gravado na face 20 do d20 (CriticalIcon: Número 20, Martelo da Forja, Crânio, Runa, etc.). Suas skins de dados ficam salvas separadamente e nunca são perdidas se você redefinir suas preferências de jogo.
 
-7. ESPAÇOS PARCEIROS, RESERVA DE MESAS FÍSICAS, EVENTOS E CONTA COMERCIAL (LOJISTA):
+8. ESPAÇOS PARCEIROS, RESERVA DE MESAS FÍSICAS, EVENTOS E CONTA COMERCIAL (LOJISTA):
 - Como reservar uma mesa física (Jogadores e Mestres):
   • Vá na aba central Explorar → escolha Espaços.
   • Navegue pelo mapa ou lista de lojas, ludotecas e tavernas próximas, veja fotos, comodidades (ar-condicionado, tomadas, lanchonete), horários de funcionamento e mesas disponíveis.
-  • Toque em Reservar, escolha a mesa conforme o número de lugares (Seats), selecione a data, horário de início e término e envie a solicitação.
+  • Toque em Reservar, escolha a mesa conforme o número de lugares (Seats), selecione a data, horário de início e término.
+  • Jogos Pretendidos: selecione os jogos que pretende jogar buscando no catálogo híbrido (Ludopedia/BGG), com atalhos para os jogos suportados pela mesa física. Os jogos escolhidos são enviados automaticamente na mensagem inicial do Chat da Reserva.
   • Acompanhe suas reservas em Perfil → sub-aba Reservas (status: Pendente, Aprovada, Recusada, Cancelada ou Concluída) e use o Chat da Reserva para falar diretamente com a loja.
 - Como se tornar um Espaço Parceiro / Conta Comercial (Lojista ou Organizador):
   • No app, vá em Perfil → Configurações (engrenagem) → seção Conta → "Conta Comercial" (ou pelo botão "Cadastrar Meu Espaço" no tutorial de Espaços).
   • Selecione o tipo de documento (CPF ou CNPJ), informe o número do documento, telefone de contato e nome da empresa (para CNPJ) e toque em "Solicitar Upgrade".
 
-8. COMO ENVIAR FEEDBACK, REPORTAR BUGS OU FALAR COM O SUPORTE:
+9. COMO ENVIAR FEEDBACK, REPORTAR BUGS OU FALAR COM O SUPORTE:
 - Onde acessar: existem dois caminhos rápidos no aplicativo:
   1) Em Perfil → Configurações (ícone de engrenagem) → seção Suporte → toque em "Feedback".
   2) Diretamente pelo Banner de Feedback na tela Início (Home).
@@ -281,23 +332,29 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
 - Acompanhamento e Chat do Feedback:
   • Cada feedback enviado vira uma conversa interativa! Ao tocar em um feedback enviado na sua lista, você vê o status atual (Pendente, Em Análise, Resolvido ou Fechado) e pode abrir o Chat do Feedback para responder mensagens da equipe de suporte/engenharia e enviar novos prints.
 
-9. DEMAIS OPÇÕES DO MENU DE CONFIGURAÇÕES (PERFIL → ENGRENAGEM):
+10. DEMAIS OPÇÕES DO MENU DE CONFIGURAÇÕES (PERFIL → ENGRENAGEM):
 - Meus Dados: editar nome, nickname, avatar e dados pessoais.
 - Senha e Segurança: alterar sua senha e revisar a segurança da conta.
 - Notificações: configurar alertas push e avisos do aplicativo.
 - Meu Plano: visualizar detalhes do seu plano e assinatura.
+- Preferências de Jogo: definir sistemas favoritos, dias livres, modalidade e raio de distância para o Matchmaking.
+- Aparência dos Dados: personalizar cores e ícones de crítico nos dados 3D.
 - Tema do App: alternar entre tema Escuro (Dark), Claro (Light) ou Automático do sistema.
 - Idioma: escolher entre Português, Inglês, Espanhol ou padrão do dispositivo.
-- Sobre, Central de Ajuda (FAQs) e Termos e Condições: consultar a versão instalada do app (no rodapé das Configurações), perguntas frequentes e os Termos de Uso aceitos."""
+- Termos e Condições: consultar as regras e termos de uso aceitos na plataforma (com fluxo de aceite obrigatório).
+- Sobre e Central de Ajuda (FAQs): consultar a versão instalada do app (no rodapé das Configurações) e perguntas frequentes."""
 
 TABLEFORGE_PANEL_GUIDE = """[Guia Oficial do Painel Web TableForge (TableForge-Panel) — Exclusivo para Lojistas e Organizadores]
 
 1. VISÃO GERAL DO PAINEL DO LOJISTA / ORGANIZADOR:
-- Dashboard (/): exibe indicadores e gráficos de movimentação do seu espaço parceiro, reservas recentes e eventos.
-- Meus Espaços (/my-spaces): permite cadastrar e editar seu estabelecimento comercial, definir endereço exato no mapa, fotos do ambiente, comodidades (ar-condicionado, tomadas, alimentação), dias e horários de funcionamento (OpenTime / CloseTime) e gerenciar o inventário de mesas físicas (capacidade de lugares Seats, valor por hora e status ativo/inativo).
-- Minhas Reservas (/my-bookings): central onde você acompanha todas as solicitações de reserva feitas pelos jogadores no aplicativo. Você pode Aprovar ou Recusar (informando o motivo em StatusReason) e conversar diretamente com o cliente pelo Chat da Reserva.
-- Eventos (/events): criação e gestão de eventos da comunidade, torneios e sessões abertas no seu espaço, controlando limite de participantes (MaxAttendees), taxa de inscrição (EntryFee) e lista de inscritos.
-- Suporte e Feedbacks (/user-feedbacks): envio e acompanhamento de chamados de suporte ou sugestões diretamente pelo painel web."""
+- Dashboard (/): exibe indicadores e gráficos de movimentação do seu espaço parceiro, métricas de ocupação, reservas recentes e eventos programados.
+- Meus Espaços (/my-spaces): permite cadastrar e editar seu estabelecimento comercial, definir endereço exato no mapa, fotos do ambiente, comodidades (ar-condicionado, tomadas, alimentação, acessibilidade), dias e horários de funcionamento (OpenTime / CloseTime) e gerenciar o inventário de mesas físicas.
+  • Mesas Físicas: configure a capacidade de lugares (Seats), valor por hora, formato da mesa, status ativo/inativo e vincule os Jogos Suportados no local através da busca no catálogo híbrido (Ludopedia/BGG) e tags personalizadas.
+- Minhas Reservas (/my-bookings): central onde você acompanha todas as solicitações de reserva feitas pelos jogadores no aplicativo. Você pode Aprovar ou Recusar (informando o motivo em StatusReason), conferir os jogos pretendidos pelos clientes e conversar diretamente pelo Chat da Reserva.
+- Eventos (/events): criação e gestão de eventos da comunidade, torneios, noites de jogos e sessões abertas no seu espaço, controlando limite de participantes (MaxAttendees), taxa de inscrição (EntryFee) e lista de inscritos.
+- Mesas de Tabuleiro (/boardgames): acompanhamento, busca e moderação de mesas de jogos de tabuleiro agendadas na plataforma, com filtros por status (Abertas, Em Andamento, Concluídas, Canceladas) e nível de experiência, permitindo cancelar sessões com envio automático de notificação a todos os jogadores participantes.
+- Campanhas de RPG (/campaigns): acompanhamento de mesas e campanhas de RPG associadas ao seu espaço ou organizadas pela comunidade, com visualização de mestres, sistemas, dias de sessão e vagas.
+- Suporte e Feedbacks (/user-feedbacks): envio e acompanhamento de chamados de suporte, dúvidas operacionais ou sugestões diretamente pelo painel web, com histórico de mensagens no chat do feedback e painel com métricas de atendimento (/user-feedbacks/dashboard)."""
 
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
