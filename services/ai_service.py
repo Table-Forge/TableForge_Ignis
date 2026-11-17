@@ -358,7 +358,7 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
   • E-mail oficial de contato e parcerias: contato@tableforge.com.br
 - Redes Sociais & Comunidade:
   • Instagram: https://instagram.com/tableforge.app
-  • Twitter / X: https://x.com/tableforge
+  • TikTok: https://tiktok.com/@tableforge.app
   • GitHub da organização: https://github.com/Table-Forge"""
 
 TABLEFORGE_PANEL_GUIDE = """[Guia Oficial do Painel Web TableForge (TableForge-Panel) — Exclusivo para Lojistas e Organizadores]
