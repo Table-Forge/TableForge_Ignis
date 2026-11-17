@@ -342,7 +342,24 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
 - Tema do App: alternar entre tema Escuro (Dark), Claro (Light) ou Automático do sistema.
 - Idioma: escolher entre Português, Inglês, Espanhol ou padrão do dispositivo.
 - Termos e Condições: consultar as regras e termos de uso aceitos na plataforma (com fluxo de aceite obrigatório).
-- Sobre e Central de Ajuda (FAQs): consultar a versão instalada do app (no rodapé das Configurações) e perguntas frequentes."""
+- Sobre e Central de Ajuda (FAQs): consultar a versão instalada do app (no rodapé das Configurações) e perguntas frequentes.
+
+11. CANAIS OFICIAIS, SUPORTE DIRETO E REDES SOCIAIS:
+- WhatsApp Business Oficial (Atendimento Humano & Suporte Comercial):
+  • Número: +55 (43) 99163-3349
+  • Link direto de conversa: https://wa.me/message/VYO5BQOSVDYEH1
+  • Onde acessar no app: Perfil → Configurações (engrenagem) → seção Suporte → "Suporte via WhatsApp".
+- Portal Web & Ecossistema TableForge:
+  • Site Institucional: https://tableforge.com.br
+  • Blog & Notícias (O Pergaminho da Forja): https://tableforge.com.br/blog
+  • A Taverna (Fórum Permanente da Comunidade): https://tableforge.com.br/taverna
+  • Programa de Lojas & Espaços Parceiros: https://tableforge.com.br/para-lojas
+  • Termos de Uso e Política de Privacidade: https://tableforge.com.br/termos
+  • E-mail oficial de contato e parcerias: contato@tableforge.com.br
+- Redes Sociais & Comunidade:
+  • Instagram: https://instagram.com/tableforge
+  • Twitter / X: https://x.com/tableforge
+  • GitHub da organização: https://github.com/Table-Forge"""
 
 TABLEFORGE_PANEL_GUIDE = """[Guia Oficial do Painel Web TableForge (TableForge-Panel) — Exclusivo para Lojistas e Organizadores]
 
