@@ -357,7 +357,7 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
   • Termos de Uso e Política de Privacidade: https://tableforge.com.br/termos
   • E-mail oficial de contato e parcerias: contato@tableforge.com.br
 - Redes Sociais & Comunidade:
-  • Instagram: https://instagram.com/tableforge
+  • Instagram: https://instagram.com/tableforge.app
   • Twitter / X: https://x.com/tableforge
   • GitHub da organização: https://github.com/Table-Forge"""
 
