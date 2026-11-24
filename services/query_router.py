@@ -25,7 +25,7 @@ Reply ONLY with a JSON object with exactly these keys:
 Known RPG system keys: {systems}
 
 Rules:
-- "platform": how to use the TableForge app or web panel (campaigns, bookings, profile, settings, dice skins, feedback).
+- "platform": how to use the TableForge app or web panel (campaigns, bookings, profile, settings, app theme/dark/light mode, language, dice appearance/skins, app experience settings like haptics/vibration, sound effects, floating Ignis button, forge visual effects, feedback).
 - "rules": rules, mechanics, lore, spells, monsters, items or setup of an RPG system or board game.
 - "character_creation": help to build a character or character sheet.
 - "greeting": greetings, small talk, thanks, goodbyes.

@@ -148,8 +148,37 @@ PLATFORM_KEYWORDS = (
     "termos de uso",
     "termos e condições",
     "termos e condicoes",
+    "aparência",
+    "aparencia",
     "tema",
+    "tema do app",
+    "modo escuro",
+    "modo claro",
     "idioma",
+    "experiência do app",
+    "experiencia do app",
+    "retorno tátil",
+    "retorno tatil",
+    "vibração",
+    "vibracao",
+    "desativar vibração",
+    "desativar vibracao",
+    "vibra das teclas",
+    "efeitos sonoros",
+    "som dos dados",
+    "som do dado",
+    "assistente ignis flutuante",
+    "botão flutuante",
+    "botao flutuante",
+    "ocultar ignis",
+    "esconder ignis",
+    "efeitos visuais",
+    "efeitos visuais da forja",
+    "partículas de brasas",
+    "particulas de brasas",
+    "granulação",
+    "granulacao",
+    "film grain",
     "senha",
     "meu plano",
     "assinatura",
@@ -303,8 +332,12 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
   • Aba Inventário e Equipamentos: itens divididos em Armas, Armaduras, Consumíveis, Itens-Chave e Diversos, com controle de quantidade, peso e marcação de item equipado (IsEquipped).
 
 7. BANDEJA DE DADOS 3D (DICE TRAY) E APARÊNCIA DOS DADOS:
-- O app possui simulação física 3D completa para dados poliédricos (d4, d6, d8, d10, d100, d12 e d20), permitindo rolar localmente ou transmitir o resultado no chat/feed da sessão da campanha.
-- Como personalizar seus dados: vá em Perfil → Configurações (engrenagem) → seção Aparência → "Aparência dos Dados". Lá você escolhe o Tema de Cores (ColorTheme: Padrão, Obsidiana, Fogo de Dragão, Celestial, etc.) e o Ícone de Crítico gravado na face 20 do d20 (CriticalIcon: Número 20, Martelo da Forja, Crânio, Runa, etc.). Suas skins de dados ficam salvas separadamente e nunca são perdidas se você redefinir suas preferências de jogo.
+- O app possui simulação física 3D completa para dados poliédricos (d4, d6, d8, d10, d100, d12 e d20), com som realista de rolagem e retorno tátil, permitindo rolar localmente (segurando ou tocando no botão de dados) ou transmitir o resultado automaticamente no chat da campanha.
+- Como personalizar a Aparência dos Dados: vá em Perfil → Configurações (engrenagem) → seção Aparência → "Aparência dos Dados".
+  • Prévia 3D do Acerto Crítico: no topo da tela, você visualiza um d20 3D em tempo real exibindo como ficará a face do acerto crítico (20).
+  • Cor do dado (ColorTheme): escolha entre as paletas de cores disponíveis (Padrão Vermelho Forja, Vermelho, Azul, Verde, Roxo, Preto/Obsidiana, etc.), alterando a cor do corpo e dos números do dado.
+  • Ícone de crítico (20) (CriticalIcon): escolha o símbolo gravado na face 20 do d20 (Número 20 padrão, Caveira, Dragão, Estrela, Logo TableForge, Espada, Adaga, Machado, Espada Sangrenta, Arco e Flecha, Caveira e Ossos, Lápide, Chapéu de Bruxa, Morcego, D&D, Soco, Space Invaders, etc.).
+  • Salvar ou Restaurar Padrão: toque em "Salvar" para gravar sua aparência personalizada (sincronizada na sua conta e com suporte offline no aparelho) ou em "Restaurar padrão" para voltar ao visual original da forja. Suas skins de dados ficam salvas separadamente e nunca são perdidas se você redefinir suas preferências de jogo.
 
 8. ESPAÇOS PARCEIROS, RESERVA DE MESAS FÍSICAS, EVENTOS E CONTA COMERCIAL (LOJISTA):
 - Como reservar uma mesa física (Jogadores e Mestres):
@@ -332,17 +365,32 @@ TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação
 - Acompanhamento e Chat do Feedback:
   • Cada feedback enviado vira uma conversa interativa! Ao tocar em um feedback enviado na sua lista, você vê o status atual (Pendente, Em Análise, Resolvido ou Fechado) e pode abrir o Chat do Feedback para responder mensagens da equipe de suporte/engenharia e enviar novos prints.
 
-10. DEMAIS OPÇÕES DO MENU DE CONFIGURAÇÕES (PERFIL → ENGRENAGEM):
-- Meus Dados: editar nome, nickname, avatar e dados pessoais.
-- Senha e Segurança: alterar sua senha e revisar a segurança da conta.
-- Notificações: configurar alertas push e avisos do aplicativo.
-- Meu Plano: visualizar detalhes do seu plano e assinatura.
-- Preferências de Jogo: definir sistemas favoritos, dias livres, modalidade e raio de distância para o Matchmaking.
-- Aparência dos Dados: personalizar cores e ícones de crítico nos dados 3D.
-- Tema do App: alternar entre tema Escuro (Dark), Claro (Light) ou Automático do sistema.
-- Idioma: escolher entre Português, Inglês, Espanhol ou padrão do dispositivo.
-- Termos e Condições: consultar as regras e termos de uso aceitos na plataforma (com fluxo de aceite obrigatório).
-- Sobre e Central de Ajuda (FAQs): consultar a versão instalada do app (no rodapé das Configurações) e perguntas frequentes.
+10. MENU DE CONFIGURAÇÕES, APARÊNCIA E EXPERIÊNCIA DO APP (PERFIL → ENGRENAGEM):
+- Seção Conta:
+  • Meus Dados: editar nome, nickname, avatar e dados pessoais.
+  • Preferências de Jogo: definir sistemas de RPG e classes favoritas, localização e raio de distância em km para o Matchmaking.
+  • Senha e Segurança: alterar sua senha e revisar a segurança da conta.
+  • Notificações: configurar alertas push (Mensagens Privadas, Conselhos do Mago Avalon, Alertas da Guilda e Cronograma de Aventuras).
+  • Meu Plano: visualizar detalhes do seu plano e assinatura.
+  • Conta Comercial: solicitar upgrade gratuito para perfil de Lojista/Organizador (CPF ou CNPJ).
+- Seção Aparência (Personalização Visual, Idioma, Dados e Experiência Sensorial):
+  • Tema do App: escolha a aparência visual do aplicativo entre "Modo Escuro" (interface escura de pedra e fogo da forja, otimizada para ambientes com pouca luz e economia de energia) e "Modo Claro" (interface clara e nítida em tom de pergaminho para uso diurno e ambientes bem iluminados). A preferência fica salva localmente no aparelho.
+  • Idioma: alterne o idioma de toda a interface entre "Padrão do dispositivo" (segue automaticamente o idioma do celular), "Português (Brasil)", "English" (Inglês) e "Español" (Espanhol).
+  • Aparência dos Dados: personalize a cor do corpo/números dos dados 3D e o ícone especial de acerto crítico (face 20), com prévia 3D em tempo real e opção de restaurar o padrão.
+  • Experiência do App: submenu dedicado para personalizar o comportamento sensorial e visual do aplicativo, dividido em duas categorias com chaves (toggles) de efeito imediato:
+    1) Som e Vibração:
+       - Retorno Tátil (Vibração): ativa ou desativa a vibração suave do aplicativo ao tocar em botões, teclas/interações, menus, abas, checkboxes e durante a rolagem dos dados 3D.
+       - Efeitos Sonoros: ativa ou desativa os sons de rolagem dos dados 3D durante as sessões.
+    2) Interface e Imersão:
+       - Assistente Ignis Flutuante: exibe ou oculta o botão flutuante arrastável da Ignis que fica sobre as telas para consultas rápidas de regras.
+       - Efeitos Visuais da Forja: ativa ou desativa as partículas de brasas animadas (ForgeEmbers) e a textura de granulação da forja (FilmGrain), ideal para quem prefere um visual mais limpo ou economia de bateria.
+    * Nota importante: as configurações de "Experiência do App", "Tema do App" e "Idioma" são armazenadas localmente em cache no próprio dispositivo (sem depender do backend) e voltam automaticamente às configurações iniciais padrão caso o cache/dados locais do aplicativo sejam limpos.
+- Seção Suporte e Sessão:
+  • Suporte via WhatsApp: abre conversa direta com o atendimento oficial.
+  • Feedback: central para enviar sugestões, reportar bugs ou avaliar a experiência e conversar no chat do chamado.
+  • Sobre Nós e Help Center (Central de Ajuda): informações institucionais, FAQs e versão instalada do app (exibida no rodapé da tela de Configurações).
+  • Termos e Condições: consulta aos termos de uso aceitos na plataforma.
+  • Sair da Conta: encerra a sessão atual no dispositivo com confirmação.
 
 11. CANAIS OFICIAIS, SUPORTE DIRETO E REDES SOCIAIS:
 - WhatsApp Business Oficial (Atendimento Humano & Suporte Comercial):

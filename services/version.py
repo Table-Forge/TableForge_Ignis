@@ -1,7 +1,7 @@
 import os
 from typing import Optional
 
-IGNIS_VERSION = "1.1.7"
+IGNIS_VERSION = "1.2.0"
 BUILD_ID_LENGTH = 7
 
 

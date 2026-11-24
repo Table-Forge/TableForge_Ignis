@@ -33,6 +33,8 @@
   {"question": "quantos eventos por sessão no Tormenta?", "expect": {"system": "tormenta", "platform": false}},
   {"question": "Como criar uma campanha no app?", "expect": {"platform": true}},
   {"question": "Onde fica o menu de configurações?", "expect": {"platform": true}},
+  {"question": "Como desativar a vibração das teclas no app?", "expect": {"platform": true}},
+  {"question": "Onde mudo o tema do app, a aparência dos dados e os efeitos sonoros?", "expect": {"platform": true}},
   {"question": "e o descanso?", "topic": {"system": "dnd5e"}, "history": [["user", "regras de cthulhu"], ["ignis", "..."]], "expect": {"system": "dnd5e"}},
   {"question": "e no pathfinder?", "topic": {"system": "dnd5e"}, "expect": {"system": "pathfinder"}},
   {"question": "e as cartas especiais?", "topic": {"game_title": "Catan"}, "expect": {"game": "Catan"}},
