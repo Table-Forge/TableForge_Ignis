@@ -39,7 +39,14 @@ from services.version import IGNIS_VERSION, build_id
 from services.query_router import QueryRouter, RouteDecision
 from services.reranker import Reranker, build_reranker, cap_per_source
 from services.secret_box import SecretBox
-from services.system_catalog import SystemCatalog
+from services.semantic_nlp import (
+    DEFAULT_SEMANTIC_CLASSIFIER,
+    SemanticClassifier,
+    has_substantive_domain_cue,
+    normalize_colloquial_pt,
+    string_similarity,
+)
+from services.system_catalog import SYSTEM_DISPLAY_NAMES, SystemCatalog
 from services.tabletop_tools import (
     DICE_ROLL_OPENER,
     DiceRollSpec,
@@ -48,6 +55,8 @@ from services.tabletop_tools import (
     build_generated_name_response,
     build_pick_option_response,
     build_turn_order_response,
+    execute_routed_tool,
+    is_pure_dice_notation,
     parse_dice_roll_request,
     resolve_tabletop_tool_response,
 )
@@ -261,6 +270,11 @@ ADDRESS_STOP_WORDS = {
     "a",
     "sr",
     "senhor",
+    "mano",
+    "cara",
+    "amigao",
+    "chefe",
+    "parceiro",
 }
 
 TABLEFORGE_APP_GUIDE = """[Guia Oficial do Aplicativo TableForge — Navegação, Telas e Funcionalidades Mobile]
@@ -676,6 +690,9 @@ MECHANICAL_EXPANSIONS = [
     (re.compile(r"\b(pm|pontos de mana)\b", re.IGNORECASE), "PM (Pontos de Mana)"),
     (re.compile(r"\b(nd|nivel de desafio)\b", re.IGNORECASE), "ND (Nível de Desafio / Challenge Rating CR)"),
     (re.compile(r"\b(pe|pontos de esforco)\b", re.IGNORECASE), "PE (Pontos de Esforço)"),
+    (re.compile(r"\b(atk)\b", re.IGNORECASE), "ataque"),
+    (re.compile(r"\b(init)\b", re.IGNORECASE), "iniciativa"),
+    (re.compile(r"\b(save|saving throw)\b", re.IGNORECASE), "teste de resistência (salvaguarda)"),
 ]
 
 
@@ -694,9 +711,11 @@ BOARDGAME_GENERIC_TERMS = {
     "board games",
     "jogo de tabuleiro",
     "jogos de tabuleiro",
+    "de tabuleiro",
     "jogo",
     "jogos",
     "tabuleiro",
+    "tabulero",
 }
 
 USER_GAME_PATTERNS = [
@@ -711,12 +730,12 @@ IGNIS_GAME_PATTERNS = [
 ]
 
 GAME_TITLE_LEADING_STOP_WORDS = {
-    "entao", "que", "de", "do", "da", "dos", "das", "pra", "pro", "para", "e", "mas", "agora", "mesmo",
-    "ai", "so", "tambem", "ja", "ne", "porem", "com", "sem", "em", "no", "na", "ou", "se", "esse", "essa",
+    "entao", "que", "de", "do", "da", "dos", "das", "d", "pra", "pro", "para", "e", "mas", "agora", "mesmo",
+    "ai", "so", "tambem", "tbm", "tb", "ja", "ne", "porem", "com", "sem", "em", "no", "na", "ou", "se", "esse", "essa",
     "este", "esta", "desse", "dessa", "deste", "desta", "nesse", "nessa", "neste", "nesta", "aquele", "aquela",
     "daquele", "daquela", "naquele", "naquela", "outro", "outra", "um", "uma", "meu", "minha", "nosso", "nossa",
     "qual", "quais", "quem", "onde", "quando", "como", "porque", "por", "aqui", "ali", "la", "hoje", "sempre",
-    "nunca", "basico", "basica", "base",
+    "nunca", "basico", "basica", "base", "tu", "vc", "voce", "tem", "sabe", "conhece", "manja", "tabuleiro", "tabulero",
 }
 
 ANAPHORIC_TOPIC_PATTERN = re.compile(
@@ -727,23 +746,25 @@ ANAPHORIC_TOPIC_PATTERN = re.compile(
 )
 
 CATEGORY_SWITCH_PATTERN = re.compile(
-    r"\b(?:nao\s+(?:e|era|seria|to\s+falando|estou\s+falando)\s+(?:d[oe]\s+|sobre\s+(?:o\s+)?)?rpg|boar?d\s*games?|jogos?\s+de\s+tabuleiro)\b",
+    r"\b(?:nao\s+(?:e|era|seria|to\s+falando|estou\s+falando)\s+(?:d[oe]\s+|sobre\s+(?:o\s+)?)?rpg|boar?di?\s*games?|jogos?\s+de\s+tabulei?ro)\b",
     re.IGNORECASE,
 )
 
 NEGATION_REPLY_PATTERN = re.compile(
-    r"\b(nao\s+e|nao\s+era|nao\s+seria|nao\s+estou\s+falando|nao\s+to\s+falando|sem\s+ser)\b",
+    r"\b(nao\s+e|nao\s+era|nao\s+seria|nao\s+estou\s+falando|nao\s+to\s+falando|nao\s+quero|esquece\s+o|sem\s+ser)\b",
     re.IGNORECASE,
 )
 
 CHARACTER_CREATION_PATTERN = re.compile(
-    r"\b(?:criar|montar|fazer|construir|gerar|forjar)\s+(?:(?:um|uma|o|a|meu|minha|novo|nova|outro|outra)\s+)*(?:personagem|ficha|pj|heroi|investigador)\b"
+    r"\b(?:criar|cria|montar|monta|fazer|faz|construir|constroi|gerar|forjar)\s+(?:(?:pra\s+mim|para\s+mim|ai)\s+)?(?:(?:um|uma|o|a|meu|minha|novo|nova|outro|outra)\s+)*(?:personagem|ficha|pj|heroi|investigador)\b"
+    r"|\b(?:personagem|ficha|heroi)\s+(?:novo|nova)?\s*(?:me\s+ajuda|como\s+(?:cria|criar|monta|montar|faz|fazer))\b"
     r"|\b(?:criacao|montagem)\s+d[eao]s?\s+(?:personagem|personagens|ficha|fichas)\b",
     re.IGNORECASE,
 )
 
 SYSTEM_LIST_PATTERN = re.compile(
-    r"\b(?:quais|que|quantos|lista|liste|tem|conhece|sabe)\b.*?\b(?:sistemas?|rpgs?|compendios?)\b",
+    r"\b(?:quais|que|quantos|lista|liste|tem|conhece|sabe|manja)\b.*?\b(?:sistemas?|rpgs?|compendios?)\b"
+    r"|\b(?:sistemas?|rpgs?)\b.*?\b(?:quais|que|voce\s+(?:tem|sabe|conhece|manja))\b",
     re.IGNORECASE,
 )
 
@@ -756,8 +777,8 @@ VERSION_QUESTION_PATTERN = re.compile(
 EDITION_VERSION_PATTERN = re.compile(r"\bvers(?:ao|oes)\s+(?:de\s+|d[oa]\s+)?(?:\d{4}|\d+(?:\.\d+)?\s*(?:e|ed|edicao)|classica|revisada|antiga|nova)\b", re.IGNORECASE)
 
 CONFIRMATION_REPLY_PATTERN = re.compile(
-    r"^(?:sim|nao|isso(?:\s+mesmo)?|exato|exatamente|claro|pode(?:\s+ser)?|ok|beleza|certo|"
-    r"[oa]s?\s+(?:primeir|segund|terceir|ultim)[oa]s?(?:\s+opcao)?|ess[ea]|aquel[ea])[\s!.,]*$",
+    r"^(?:sim+|nao|isso(?:\s+mesmo|\s+ai)?|exato|exatamente|claro|pode(?:\s+ser|\s+pa)?|bora|fechou|ok|beleza|certo|"
+    r"[oa]s?\s+(?:primeir|segund|terceir|ultim)[oa]s?(?:\s+opcao)?|ess[ea](?:\s+mesm[oa])?|aquel[ea])[\s!.,]*$",
     re.IGNORECASE,
 )
 
@@ -784,15 +805,22 @@ CLARIFICATION_OPENERS = (
 EXPLICIT_PLATFORM_PATTERN = re.compile(r"\b(?:tableforge|table\s*forge|plataforma|aplicativo|app|painel|site)\b", re.IGNORECASE)
 
 GAME_LOOKUP_PATTERN = re.compile(
-    r"\b(?:quais|que|quantos|tem|sabe|conhece|guarda|lista|liste|existe|existem)\b.*?"
-    r"\b(?:boardgames?|board\s*games?|jogos?(?:\s+de\s+tabuleiro)?|manua(?:l|is)|titulos?)\b\s+"
+    r"\b(?:quais|que|quantos|tem|sabe|conhece|manja|guarda|lista|liste|existe|existem)\b.*?"
+    r"\b(?:boardgames?|board\s*games?|jogos?(?:\s+de\s+tabulei?ro)?|manua(?:l|is)|titulos?)\b\s+"
     r"(?:de|do|da|dos|das|sobre)\s+(?P<term>[a-z0-9][a-z0-9 ]{2,40}?)"
-    r"(?=\s+(?:vc|voce|tu|que|q|ai|a[ií]|tem|sabe|conhece|guarda|existe|existem)\b|[?!.,]|$)",
+    r"(?=\s+(?:vc|voce|tu|que|q|ai|a[ií]|tem|sabe|conhece|manja|guarda|existe|existem)\b|[?!.,]|$)",
+    re.IGNORECASE,
+)
+
+INVERTED_GAME_LOOKUP_PATTERN = re.compile(
+    r"^(?:sobre\s+|de\s+|do\s+|da\s+)?(?P<term>[a-z0-9][a-z0-9 ]{2,30}?)\s+"
+    r"(?:quais|que|quantos)\s+(?:boardgames?|board\s*games?|jogos?(?:\s+de\s+tabulei?ro)?|manua(?:l|is))\b",
     re.IGNORECASE,
 )
 
 BOARDGAME_CAPABILITY_PATTERN = re.compile(
-    r"\b(?:sabe|conhece|tem|guarda|entende|quais|que)\b.*?\b(?:boardgames?|board\s*games?|jogos?\s+de\s+tabuleiro)\b",
+    r"\b(?:sabe|conhece|manja|tem|guarda|entende|quais|que)\b.*?\b(?:boardgames?|board\s*games?|jogos?\s+de\s+tabulei?ro)\b"
+    r"|\b(?:boardgames?|board\s*games?|jogos?\s+de\s+tabulei?ro)\b.*?\b(?:voce\s+)?(?:sabe|conhece|manja|entende|tem)\b",
     re.IGNORECASE,
 )
 
@@ -820,16 +848,26 @@ AMBIGUOUS_MECHANICS = [
 def clean_game_title(title: str) -> Optional[str]:
     cleaned = title.strip(" ?.,!;:-\"'")
     cleaned = re.sub(r"^(?:o|a|os|as|um|uma)\s+", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s+(?:por\s+favor|pfv|valeu|obrigado)$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+(?:por\s+favor|pfv|pfvr|valeu|obrigado|tbm|tb|tambem)$", "", cleaned, flags=re.IGNORECASE)
     cleaned_lower = strip_accents(cleaned.lower())
+    colloquial_lower = normalize_colloquial_pt(cleaned)
     if (
         cleaned_lower in BOARDGAME_GENERIC_TERMS
+        or colloquial_lower in BOARDGAME_GENERIC_TERMS
         or ANAPHORIC_TOPIC_PATTERN.search(cleaned_lower)
+        or ANAPHORIC_TOPIC_PATTERN.search(colloquial_lower)
         or detect_ambiguous_mechanic(f"regras de {cleaned_lower}") is not None
     ):
         return None
     words = re.findall(r"[a-z0-9]+", cleaned_lower)
-    if not words or words[0] in GAME_TITLE_LEADING_STOP_WORDS or all(word in PARTIAL_STOP_WORDS for word in words):
+    norm_words = colloquial_lower.split()
+    if (
+        not words
+        or words[0] in GAME_TITLE_LEADING_STOP_WORDS
+        or (norm_words and norm_words[0] in GAME_TITLE_LEADING_STOP_WORDS)
+        or all(word in PARTIAL_STOP_WORDS for word in words)
+        or (norm_words and all(word in PARTIAL_STOP_WORDS for word in norm_words))
+    ):
         return None
     if len(cleaned) < 2 or len(cleaned) > 50:
         return None
@@ -846,11 +884,35 @@ def extract_game_from_text(text: str, patterns: List[re.Pattern]) -> Optional[st
     return None
 
 
-def detect_ambiguous_mechanic(question: str) -> Optional[str]:
-    normalized = strip_accents(question.lower())
-    for pattern, topic in AMBIGUOUS_MECHANICS:
-        if pattern.search(normalized):
-            return topic
+MECHANIC_ACTION_CUE_PATTERN = re.compile(
+    r"\b(?:funciona|regras?|calcula|calculo|rolagem|fazer|faz|solta|soltar|conjura|conjurar|lancar|atacar|bater|lutar|"
+    r"pontua|ganha|ganhar|vence|vencer|subir|passar|progressao|zera|zerar|morre|morrer|morte|recuperar|descansando|quantas\s+acoes)\b",
+    re.IGNORECASE,
+)
+
+MECHANIC_NOUN_CUE_PATTERN = re.compile(
+    r"\b(?:morte|morre|morrer|pv|vida|salvaguarda|combate|luta|lutar|batalha|atacar|bater|descanso|descansando|dormir|"
+    r"iniciativa|dano|pontua|pontuacao|pontos?|ganha|ganhar|vence|vencer|vitoria|desempate|acoes|magias?|feiticos?|"
+    r"conjurar|soltar|nivel|progressao)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_ambiguous_mechanic(question: str, embeddings: Optional[Any] = None) -> Optional[str]:
+    raw_norm = strip_accents(question.lower())
+    colloquial_norm = normalize_colloquial_pt(question)
+    for text in (raw_norm, colloquial_norm):
+        for pattern, topic in AMBIGUOUS_MECHANICS:
+            if pattern.search(text):
+                return topic
+    if (
+        MECHANIC_ACTION_CUE_PATTERN.search(colloquial_norm)
+        and MECHANIC_NOUN_CUE_PATTERN.search(colloquial_norm)
+        and not EXPLICIT_PLATFORM_PATTERN.search(colloquial_norm)
+    ):
+        amb_match = DEFAULT_SEMANTIC_CLASSIFIER.match_for(colloquial_norm, "ambiguous_mechanic", embeddings=embeddings)
+        if amb_match is not None and amb_match.detail and amb_match.score >= 0.33:
+            return amb_match.detail
     return None
 
 
@@ -861,7 +923,10 @@ def is_clarification_turn(text: str) -> bool:
 def is_reply_to_ignis_question(question: str, history: Optional[List[ChatTurn]]) -> bool:
     if not history or history[-1].role not in ("ignis", "assistant") or not history[-1].text.rstrip().endswith("?"):
         return False
-    return CONFIRMATION_REPLY_PATTERN.match(strip_accents(question.strip().lower())) is not None
+    for candidate in (strip_accents(question.strip().lower()), normalize_colloquial_pt(question)):
+        if CONFIRMATION_REPLY_PATTERN.match(candidate):
+            return True
+    return False
 
 
 def last_substantive_user_turn(history: List[ChatTurn]) -> str:
@@ -951,9 +1016,18 @@ def build_ambiguous_clarification_response(topic: str) -> AskIgnisResponse:
     )
 
 
-def is_generic_character_creation_request(question: str) -> bool:
-    normalized = strip_accents(question.lower())
-    return CHARACTER_CREATION_PATTERN.search(normalized) is not None and EXPLICIT_PLATFORM_PATTERN.search(normalized) is None
+def is_generic_character_creation_request(question: str, embeddings: Optional[Any] = None) -> bool:
+    raw_norm = strip_accents(question.lower())
+    colloquial_norm = normalize_colloquial_pt(question)
+    if EXPLICIT_PLATFORM_PATTERN.search(raw_norm) or EXPLICIT_PLATFORM_PATTERN.search(colloquial_norm):
+        return False
+    if CHARACTER_CREATION_PATTERN.search(raw_norm) or CHARACTER_CREATION_PATTERN.search(colloquial_norm):
+        return True
+    if re.search(r"\b(?:personagem|ficha|heroi)\b", colloquial_norm):
+        match = DEFAULT_SEMANTIC_CLASSIFIER.classify(colloquial_norm, embeddings=embeddings)
+        if match.intent == "character_creation" and match.score >= 0.38 and match.margin >= 0.05:
+            return True
+    return False
 
 
 def build_character_creation_clarification_response() -> AskIgnisResponse:
@@ -992,11 +1066,15 @@ def build_negation_correction_response(rejected_system_name: str) -> AskIgnisRes
 
 
 def extract_game_lookup_term(normalized_question: str) -> Optional[str]:
-    match = GAME_LOOKUP_PATTERN.search(normalized_question)
-    if not match:
-        return None
-    term = match.group("term").strip()
-    return term if len(term) >= 3 else None
+    generic_lookup_words = BOARDGAME_GENERIC_TERMS | {"tambem", "tbm", "tb", "ai", "aqui", "hoje", "mesa", "regras", "regra"}
+    for text in (normalize_colloquial_pt(normalized_question), normalized_question):
+        match = GAME_LOOKUP_PATTERN.search(text) or INVERTED_GAME_LOOKUP_PATTERN.search(text)
+        if match:
+            term = re.sub(r"\s+(?:tambem|tbm|tb|ai|aqui)$", "", match.group("term").strip(), flags=re.IGNORECASE).strip()
+            term_words = term.split()
+            if len(term) >= 3 and term not in generic_lookup_words and not all(w in generic_lookup_words for w in term_words):
+                return term
+    return None
 
 
 def build_game_lookup_response(
@@ -1552,13 +1630,36 @@ class IgnisAIService:
 
         return "\n\n".join(formatted_chunks), source_docs
 
+    @property
+    def _maybe_embeddings(self) -> Optional[Any]:
+        return getattr(self, "embeddings", None)
+
+    @property
+    def _semantic_classifier(self) -> SemanticClassifier:
+        classifier = getattr(self, "semantic_classifier", None)
+        if classifier is None:
+            classifier = DEFAULT_SEMANTIC_CLASSIFIER
+            self.semantic_classifier = classifier
+        return classifier
+
     def _is_platform_question(self, question: str) -> bool:
-        return PLATFORM_KEYWORD_PATTERN.search(strip_accents(question.lower())) is not None
+        raw_norm = strip_accents(question.lower())
+        colloquial_norm = normalize_colloquial_pt(question)
+        has_explicit_platform = bool(EXPLICIT_PLATFORM_PATTERN.search(raw_norm) or EXPLICIT_PLATFORM_PATTERN.search(colloquial_norm))
+        detected_system = self._active_system_catalog.detect(question, embeddings=self._maybe_embeddings)
+        detected_game = self._active_game_index.find_in_text(question, embeddings=self._maybe_embeddings)
+        if (detected_system or detected_game) and not has_explicit_platform:
+            return False
+        if PLATFORM_KEYWORD_PATTERN.search(raw_norm) or PLATFORM_KEYWORD_PATTERN.search(colloquial_norm):
+            return True
+        if is_generic_character_creation_request(question, embeddings=self._maybe_embeddings):
+            return False
+        match = self._semantic_classifier.classify(colloquial_norm, embeddings=self._maybe_embeddings)
+        return match.intent == "platform" and match.score >= 0.36 and match.margin >= 0.05
 
     def _is_greeting_or_casual(self, question: str) -> bool:
-        ascii_text = strip_accents(question.strip().lower())
-        clean_text = re.sub(r"[^\w\s]", " ", ascii_text)
-        tokens = [token for token in clean_text.split() if token]
+        colloquial = normalize_colloquial_pt(question)
+        tokens = [token for token in re.sub(r"[^\w\s]", " ", colloquial).split() if token]
         if not tokens:
             return True
 
@@ -1566,10 +1667,22 @@ class IgnisAIService:
         if not filtered_tokens:
             return True
 
-        if len(filtered_tokens) > 8:
+        if len(filtered_tokens) > 9:
             return False
 
-        return all(token in CASUAL_CONVERSATION_WORDS for token in filtered_tokens)
+        if all(
+            token in CASUAL_CONVERSATION_WORDS
+            or (len(token) >= 5 and any(string_similarity(token, word) >= 0.86 for word in CASUAL_CONVERSATION_WORDS if len(word) >= 5))
+            for token in filtered_tokens
+        ):
+            return True
+
+        if has_substantive_domain_cue(question):
+            return False
+        if self._active_system_catalog.detect(question, embeddings=self._maybe_embeddings) or self._active_game_index.find_in_text(question, embeddings=self._maybe_embeddings):
+            return False
+        match = self._semantic_classifier.classify(colloquial, embeddings=self._maybe_embeddings)
+        return match.intent == "greeting" and match.score >= 0.48 and match.margin >= 0.10
 
     def _platform_guide_docs(self, is_panel: bool) -> List[Document]:
         if is_panel:
@@ -1685,18 +1798,20 @@ class IgnisAIService:
         topic: Optional[IgnisTopic] = None,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         catalog = self._active_system_catalog
+        emb = self._maybe_embeddings
         normalized = strip_accents(question.lower())
+        colloquial = normalize_colloquial_pt(question)
         negated_system = catalog.detect_negated(question)
-        direct_system = catalog.detect(question)
-        switches_category = CATEGORY_SWITCH_PATTERN.search(normalized) is not None
+        direct_system = catalog.detect(question, embeddings=emb)
+        switches_category = bool(CATEGORY_SWITCH_PATTERN.search(normalized) or CATEGORY_SWITCH_PATTERN.search(colloquial))
         inherited_system, inherited_game, inherited_negated = self._resolve_inherited_topic(
             history, topic, negated_system, switches_category
         )
 
-        if ANAPHORIC_TOPIC_PATTERN.search(normalized) and not switches_category and (inherited_system or inherited_game):
+        if (ANAPHORIC_TOPIC_PATTERN.search(normalized) or ANAPHORIC_TOPIC_PATTERN.search(colloquial)) and not switches_category and (inherited_system or inherited_game):
             return inherited_system, inherited_game, inherited_negated
 
-        direct_game = self._active_game_index.find_in_text(question)
+        direct_game = self._active_game_index.find_in_text(question, embeddings=emb)
         if not direct_game and not (inherited_system or inherited_game):
             direct_game = extract_game_from_text(question, USER_GAME_PATTERNS)
 
@@ -1716,53 +1831,110 @@ class IgnisAIService:
         history: Optional[List[ChatTurn]],
         topic: Optional[IgnisTopic] = None,
         is_panel: bool = False,
+        decision: Optional[RouteDecision] = None,
     ) -> Optional[AskIgnisResponse]:
+        emb = self._maybe_embeddings
+        catalog = self._active_system_catalog
+
+        if decision is not None:
+            if decision.intent in ("tool_dice", "tool_coin", "tool_turn_order", "tool_pick_option", "tool_name"):
+                routed_tool = execute_routed_tool(decision.intent, decision.tool_args, question)
+                if routed_tool is not None:
+                    return routed_tool
+            if is_panel and decision.intent == "version" and not decision.system and not decision.game_title:
+                return self._version_response()
+            if decision.intent == "game_lookup" and decision.lookup_term:
+                titles = self._active_game_index.search(decision.lookup_term, limit=MAX_PARTIAL_MATCHES + 1)
+                rpg_sys = catalog.detect(decision.lookup_term, embeddings=emb)
+                return build_game_lookup_response(
+                    decision.lookup_term,
+                    titles[:MAX_PARTIAL_MATCHES],
+                    truncated=len(titles) > MAX_PARTIAL_MATCHES,
+                    rpg_system_name=catalog.display_name(rpg_sys) if rpg_sys else None,
+                )
+            if decision.intent == "boardgame_capability" and not decision.game_title:
+                return build_boardgame_capability_response()
+            if decision.intent == "system_list" and not decision.system and not decision.game_title:
+                return build_system_list_response(catalog.available_systems())
+
         tabletop_tool = resolve_tabletop_tool_response(question)
         if tabletop_tool is not None:
             return tabletop_tool
 
         normalized = strip_accents(question.lower())
-        direct_game = self._active_game_index.find_in_text(question) or extract_game_from_text(question, USER_GAME_PATTERNS)
+        colloquial = normalize_colloquial_pt(question)
+        direct_game = self._active_game_index.find_in_text(question, embeddings=emb) or extract_game_from_text(question, USER_GAME_PATTERNS)
+        direct_system = catalog.detect(question, embeddings=emb)
 
-        if is_panel and is_version_question(normalized) and not direct_game and self._active_system_catalog.detect(question) is None:
+        if is_panel and (is_version_question(normalized) or is_version_question(colloquial)) and not direct_game and direct_system is None:
             return self._version_response()
 
         lookup_term = extract_game_lookup_term(normalized)
         if lookup_term:
             titles = self._active_game_index.search(lookup_term, limit=MAX_PARTIAL_MATCHES + 1)
-            rpg_system = self._active_system_catalog.detect(lookup_term)
+            rpg_system = catalog.detect(lookup_term, embeddings=emb)
             return build_game_lookup_response(
                 lookup_term,
                 titles[:MAX_PARTIAL_MATCHES],
                 truncated=len(titles) > MAX_PARTIAL_MATCHES,
-                rpg_system_name=self._active_system_catalog.display_name(rpg_system) if rpg_system else None,
+                rpg_system_name=catalog.display_name(rpg_system) if rpg_system else None,
             )
 
-        if BOARDGAME_CAPABILITY_PATTERN.search(normalized) and not direct_game:
+        sem_match = self._semantic_classifier.classify(colloquial, embeddings=emb)
+
+        if not direct_game and (
+            BOARDGAME_CAPABILITY_PATTERN.search(normalized)
+            or BOARDGAME_CAPABILITY_PATTERN.search(colloquial)
+            or (sem_match.intent == "boardgame_capability" and sem_match.score >= 0.42 and sem_match.margin >= 0.06)
+        ):
             return build_boardgame_capability_response()
 
-        if SYSTEM_LIST_PATTERN.search(normalized) and not direct_game and self._active_system_catalog.detect(question) is None:
-            return build_system_list_response(self._active_system_catalog.available_systems())
+        if not direct_game and direct_system is None and (
+            SYSTEM_LIST_PATTERN.search(normalized)
+            or SYSTEM_LIST_PATTERN.search(colloquial)
+            or (sem_match.intent == "system_list" and sem_match.score >= 0.40 and sem_match.margin >= 0.06)
+        ):
+            return build_system_list_response(catalog.available_systems())
 
         active_system, active_game, negated_system = self._resolve_active_topic(question, history, topic)
+        if decision is not None:
+            if decision.negated_system and not negated_system:
+                negated_system = decision.negated_system
+            if decision.system and not active_system and not active_game:
+                active_system = decision.system
+            elif decision.game_title and not active_game and not active_system:
+                active_game = self._active_game_index.resolve(decision.game_title, embeddings=emb) or decision.game_title
 
         if negated_system and not active_system and not active_game:
-            if NEGATION_REPLY_PATTERN.search(normalized) or CATEGORY_SWITCH_PATTERN.search(normalized):
-                return build_negation_correction_response(self._active_system_catalog.display_name(negated_system))
+            if (
+                (decision is not None and decision.intent == "negation")
+                or NEGATION_REPLY_PATTERN.search(normalized)
+                or NEGATION_REPLY_PATTERN.search(colloquial)
+                or CATEGORY_SWITCH_PATTERN.search(normalized)
+                or CATEGORY_SWITCH_PATTERN.search(colloquial)
+            ):
+                return build_negation_correction_response(catalog.display_name(negated_system))
 
         if not active_system and not active_game:
-            if is_generic_character_creation_request(question):
+            if (decision is not None and decision.intent == "character_creation" and not EXPLICIT_PLATFORM_PATTERN.search(colloquial)) or is_generic_character_creation_request(question, embeddings=emb):
                 return build_character_creation_clarification_response()
-            topic = detect_ambiguous_mechanic(question)
-            if topic and not self._active_system_catalog.detect(question) and not direct_game:
-                return build_ambiguous_clarification_response(topic)
+            routed_mechanic = decision.mechanic_topic if decision is not None and decision.intent == "ambiguous_mechanic" else None
+            mechanic_topic = routed_mechanic or detect_ambiguous_mechanic(question, embeddings=emb)
+            if mechanic_topic and direct_system is None and not direct_game:
+                return build_ambiguous_clarification_response(mechanic_topic)
 
         return None
 
-    async def _aroute(self, question: str, history: Optional[List[ChatTurn]]) -> Optional[RouteDecision]:
+    async def _aroute(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic] = None,
+    ) -> Optional[RouteDecision]:
         if self.query_router is None:
             return None
-        decision = await self.query_router.aroute(question, history, self._active_system_catalog.system_keys())
+        allowed_systems = self._active_system_catalog.system_keys() or list(SYSTEM_DISPLAY_NAMES.keys())
+        decision = await self.query_router.aroute(question, history, allowed_systems, topic=topic)
         if decision is not None:
             logger.info(
                 "Roteador | intenção: %s | sistema: %s | jogo: %s | busca: %s",
@@ -1781,7 +1953,8 @@ class IgnisAIService:
             title_filter = self._active_game_index.filter_for(active_game)
             if title_filter is not None:
                 return title_filter
-        if active_game or CATEGORY_SWITCH_PATTERN.search(strip_accents(question.lower())):
+        colloquial = normalize_colloquial_pt(question)
+        if active_game or CATEGORY_SWITCH_PATTERN.search(strip_accents(question.lower())) or CATEGORY_SWITCH_PATTERN.search(colloquial):
             return boardgame_filter()
         return None
 
@@ -1799,24 +1972,36 @@ class IgnisAIService:
         decision: Optional[RouteDecision] = None,
     ) -> Tuple[List[Document], IgnisTopic]:
         catalog = self._active_system_catalog
+        emb = self._maybe_embeddings
+        detected_system = catalog.detect(question, embeddings=emb) or (decision.system if decision is not None else None)
+        detected_game = self._active_game_index.find_in_text(question, embeddings=emb) or (
+            decision.game_title if decision is not None else None
+        )
+        has_explicit_platform = bool(EXPLICIT_PLATFORM_PATTERN.search(normalize_colloquial_pt(question)))
+
         if decision is None:
             is_platform = self._is_platform_question(question)
         else:
             is_platform = decision.intent == "platform" or (
-                self._is_platform_question(question) and decision.system is None and decision.intent not in ("rules", "character_creation")
+                self._is_platform_question(question)
+                and decision.system is None
+                and decision.game_title is None
+                and decision.intent not in ("rules", "character_creation")
             )
-        if is_platform and catalog.detect(question) is None:
+        if is_platform and ((detected_system is None and detected_game is None) or has_explicit_platform):
             return self._platform_guide_docs(is_panel), self._carry_topic(topic)
 
         active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
-        if active_system is None and active_game is None and decision is not None:
-            if decision.system and catalog.sources_for(decision.system):
-                active_system = decision.system
-            elif decision.game_title:
-                active_game = decision.game_title
+        if decision is not None:
+            if decision.system and (active_system is None or (decision.system != active_system and catalog.detect(question, embeddings=emb) is None and topic is None)):
+                if catalog.sources_for(decision.system) or active_system is None:
+                    active_system = decision.system
+                    active_game = None
+            elif decision.game_title and active_system is None and active_game is None:
+                active_game = self._active_game_index.resolve(decision.game_title, embeddings=emb) or decision.game_title
         active_system_name = catalog.display_name(active_system) if active_system else None
 
-        routed_query = decision.search_query if decision is not None and decision.search_query else None
+        routed_query = expand_mechanical_terms(decision.search_query) if decision is not None and decision.search_query else None
         retrieval_query = routed_query or build_retrieval_query(
             question,
             history=history,
@@ -1829,7 +2014,7 @@ class IgnisAIService:
         filtered_miss = len(documents) < 3
         unindexed_system = bool(active_system and not catalog.sources_for(active_system))
         unindexed_game = bool(active_game and self._active_game_index.filter_for(active_game) is None)
-        wants_game_specs = bool(active_game and BOARDGAME_SPEC_PATTERN.search(strip_accents(question.lower())))
+        wants_game_specs = bool(active_game and BOARDGAME_SPEC_PATTERN.search(normalize_colloquial_pt(question)))
         if filtered_miss and filter_dict is not None:
             fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=self.retrieval_fetch_k)
             if fallback_docs:
@@ -1863,6 +2048,8 @@ class IgnisAIService:
         client_source: str,
         history: Optional[List[ChatTurn]],
         topic: Optional[IgnisTopic] = None,
+        decision: Optional[RouteDecision] = None,
+        _routed: bool = False,
     ) -> Tuple[Optional[str], List[SourceDocument], IgnisTopic]:
         await self.arefresh_config()
         is_panel = is_panel_source(client_source)
@@ -1877,8 +2064,9 @@ class IgnisAIService:
         if self._is_greeting_or_casual(question) and not is_reply_to_ignis_question(question, history):
             return CASUAL_CONTEXT, [], self._carry_topic(topic)
 
-        decision = await self._aroute(question, history)
-        if decision is not None and decision.intent == "greeting" and len(question.split()) <= ROUTER_GREETING_MAX_WORDS:
+        if not _routed and decision is None:
+            decision = await self._aroute(question, history, topic=topic)
+        if decision is not None and decision.intent == "greeting" and len(question.split()) <= ROUTER_GREETING_MAX_WORDS and not is_reply_to_ignis_question(question, history):
             return CASUAL_CONTEXT, [], self._carry_topic(topic)
 
         documents, resolved_topic = await self._aretrieve(question, is_panel, history, topic, decision)
@@ -1957,11 +2145,17 @@ class IgnisAIService:
         history: Optional[List[ChatTurn]],
         topic: Optional[IgnisTopic],
         is_panel: bool = False,
+        decision: Optional[RouteDecision] = None,
     ) -> Optional[AskIgnisResponse]:
-        intercept = self._check_conversational_intercept(question, history, topic, is_panel=is_panel)
+        intercept = self._check_conversational_intercept(question, history, topic, is_panel=is_panel, decision=decision)
         if intercept is None:
             return None
         active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
+        if decision is not None and not active_system and not active_game:
+            if decision.system and self._active_system_catalog.sources_for(decision.system):
+                active_system = decision.system
+            elif decision.game_title:
+                active_game = self._active_game_index.resolve(decision.game_title, embeddings=self._maybe_embeddings) or decision.game_title
         return intercept.model_copy(update={"topic": self._topic_payload(active_system, active_game)})
 
     def _no_sources_response(self, question: str, history: Optional[List[ChatTurn]], topic: Optional[IgnisTopic] = None) -> AskIgnisResponse:
@@ -1997,6 +2191,29 @@ class IgnisAIService:
             sources,
         )
 
+    async def _apre_route_and_intercept(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic],
+        is_panel: bool,
+    ) -> Tuple[Optional[AskIgnisResponse], Optional[RouteDecision], bool]:
+        if is_pure_dice_notation(question):
+            return self._intercept_with_topic(question, history, topic, is_panel=is_panel), None, False
+
+        is_casual_fast = self._is_greeting_or_casual(question) and not is_reply_to_ignis_question(question, history)
+        decision: Optional[RouteDecision] = None
+        routed = False
+        if not is_casual_fast and getattr(self, "query_router", None) is not None:
+            decision = await self._aroute(question, history, topic=topic)
+            routed = True
+
+        if decision is not None and decision.intent == "greeting" and len(question.split()) <= ROUTER_GREETING_MAX_WORDS and not is_reply_to_ignis_question(question, history):
+            return None, decision, routed
+
+        intercept = self._intercept_with_topic(question, history, topic, is_panel=is_panel, decision=decision)
+        return intercept, decision, routed
+
     async def aquery(
         self,
         question: str,
@@ -2009,13 +2226,16 @@ class IgnisAIService:
         self._ensure_provider()
         started_at = time.perf_counter()
         traveler = clean_user_name(user_name)
+        is_panel = is_panel_source(client_source)
 
-        intercept = self._intercept_with_topic(question, history, topic, is_panel=is_panel_source(client_source))
+        intercept, decision, routed = await self._apre_route_and_intercept(question, history, topic, is_panel)
         if intercept is not None:
             self._log_timing(user_id, started_at, 0, 0, 0)
             return personalize_response(intercept, traveler)
 
-        context_text, source_docs, resolved_topic = await self._abuild_context(question, user_id, client_source, history, topic)
+        context_text, source_docs, resolved_topic = await self._abuild_context(
+            question, user_id, client_source, history, topic, decision=decision, _routed=routed
+        )
         retrieval_ms = elapsed_ms(started_at)
         if context_text is None:
             self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
@@ -2038,8 +2258,9 @@ class IgnisAIService:
         self._ensure_provider()
         started_at = time.perf_counter()
         traveler = clean_user_name(user_name)
+        is_panel = is_panel_source(client_source)
 
-        intercept = self._intercept_with_topic(question, history, topic, is_panel=is_panel_source(client_source))
+        intercept, decision, routed = await self._apre_route_and_intercept(question, history, topic, is_panel)
         if intercept is not None:
             intercept = personalize_response(intercept, traveler)
             yield "sources", []
@@ -2049,7 +2270,9 @@ class IgnisAIService:
             yield "done", intercept.model_dump()
             return
 
-        context_text, source_docs, resolved_topic = await self._abuild_context(question, user_id, client_source, history, topic)
+        context_text, source_docs, resolved_topic = await self._abuild_context(
+            question, user_id, client_source, history, topic, decision=decision, _routed=routed
+        )
         retrieval_ms = elapsed_ms(started_at)
         yield "sources", [source.model_dump() for source in source_docs]
 

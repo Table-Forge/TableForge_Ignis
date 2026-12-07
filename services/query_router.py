@@ -3,35 +3,63 @@ from dataclasses import dataclass
 import json
 import logging
 import re
-from typing import Any, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from models.schemas import ChatTurn
+from models.schemas import ChatTurn, IgnisTopic
 
 logger = logging.getLogger("ignis.query_router")
 
-ROUTE_INTENTS = ("greeting", "platform", "rules", "character_creation", "other")
+ROUTE_INTENTS = (
+    "greeting",
+    "platform",
+    "rules",
+    "character_creation",
+    "system_list",
+    "boardgame_capability",
+    "game_lookup",
+    "negation",
+    "ambiguous_mechanic",
+    "tool_dice",
+    "tool_coin",
+    "tool_turn_order",
+    "tool_pick_option",
+    "tool_name",
+    "version",
+    "other",
+)
 ROUTER_HISTORY_TURNS = 4
 MAX_SEARCH_QUERY_LENGTH = 300
 
-ROUTER_SYSTEM_PROMPT = """You classify messages sent to Ignis, the rules assistant of the TableForge tabletop app (RPG systems and board games).
-Reply ONLY with a JSON object with exactly these keys:
-{{"intent": "greeting" | "platform" | "rules" | "character_creation" | "other",
+ROUTER_SYSTEM_PROMPT = """You are the NLU interpreter for Ignis, the tabletop RPG and board game assistant of TableForge.
+Interpret the user's meaning even when the message has bad grammar, typos, phonetic spelling, slang, abbreviations, or scrambled word order.
+Reply ONLY with a JSON object containing these keys:
+{{"intent": "greeting" | "platform" | "rules" | "character_creation" | "system_list" | "boardgame_capability" | "game_lookup" | "negation" | "ambiguous_mechanic" | "tool_dice" | "tool_coin" | "tool_turn_order" | "tool_pick_option" | "tool_name" | "version" | "other",
  "system": <one of the known RPG system keys> | null,
- "game_title": <board game title mentioned by the user> | null,
- "search_query": <self-contained search query>}}
+ "negated_system": <one of the known RPG system keys rejected by user> | null,
+ "game_title": <corrected board game title> | null,
+ "lookup_term": <franchise or theme searched in board game catalog> | null,
+ "mechanic_topic": <short Portuguese label like "combate", "magias", "teste de morte", "descanso", "iniciativa", "cálculo de dano", "pontuação e vitória", "ações no turno", "progressão de nível", "classes e raças"> | null,
+ "tool_args": {{"sides": int, "count": int, "modifier": int, "mode": "advantage"|"disadvantage"|"keep_highest"|"keep_lowest"|"attributes"|null, "category": str|null, "gender": "male"|"female"|null, "items": [str]}} | null,
+ "search_query": <clean, grammatically correct, self-contained search query in the user's language>}}
 
 Known RPG system keys: {systems}
 
 Rules:
-- "platform": how to use the TableForge app or web panel (campaigns, bookings, profile, settings, app theme/dark/light mode, language, dice appearance/skins, app experience settings like haptics/vibration, sound effects, floating Ignis button, forge visual effects, feedback).
-- "rules": rules, mechanics, lore, spells, monsters, items or setup of an RPG system or board game.
-- "character_creation": help to build a character or character sheet.
+- "platform": how to use the TableForge mobile app or web panel (menus, creating campaigns/tables in the app, bookings, profile, theme/dark mode, dice 3D skins, sound/haptics/vibration settings, feedback). Never classify RPG adventure lore (e.g. Curse of Strahd) as "platform".
+- "rules": rules, mechanics, lore, spells, monsters, adventures, items or setup of an RPG system or board game.
+- "character_creation": asking help to build a character/sheet when NO RPG system is specified and NOT asking about the app UI. If an RPG system is named (even misspelled), use "rules" and set "system".
+- "ambiguous_mechanic": asking how a game mechanic works when NO RPG system or board game is active or mentioned. Fill "mechanic_topic".
+- "system_list": asking which RPG systems Ignis knows.
+- "boardgame_capability": asking generally if Ignis knows board games.
+- "game_lookup": asking which board games of a franchise/theme Ignis has (fill "lookup_term").
+- "negation": user rejects the current RPG system or says they meant a board game instead without naming the new one (fill "negated_system").
+- "tool_dice" / "tool_coin" / "tool_turn_order" / "tool_pick_option" / "tool_name": user asks Ignis to roll dice, flip a coin, shuffle turn order, pick one option among items, or generate a character/tavern/place name (fill "tool_args").
 - "greeting": greetings, small talk, thanks, goodbyes.
-- Fix typos in system and game names. Only use system keys from the list; otherwise null.
+- Fix typos and phonetic spellings in system and board game names. Only use system keys from the list; otherwise null.
 - "game_title" is only for board games, never for RPG systems.
-- "search_query" must be written in the user's language, resolve pronouns and short follow-ups using the conversation, and include the system or game name when known."""
+- "search_query" must resolve pronouns/follow-ups from conversation/active topic, fix typos, and include the canonical system or game name when known."""
 
 
 @dataclass(frozen=True)
@@ -40,13 +68,35 @@ class RouteDecision:
     system: Optional[str]
     game_title: Optional[str]
     search_query: str
+    negated_system: Optional[str] = None
+    lookup_term: Optional[str] = None
+    mechanic_topic: Optional[str] = None
+    tool_args: Optional[Dict[str, Any]] = None
 
 
-def format_router_history(history: Optional[List[ChatTurn]]) -> str:
-    if not history:
-        return "(none)"
-    recent = history[-ROUTER_HISTORY_TURNS:]
-    return "\n".join(f"{'User' if turn.role == 'user' else 'Ignis'}: {turn.text.strip()[:400]}" for turn in recent)
+def format_router_history(history: Optional[List[ChatTurn]], topic: Optional[IgnisTopic] = None) -> str:
+    lines: List[str] = []
+    if topic and (topic.system_name or topic.system or topic.game_title):
+        active_label = topic.game_title or topic.system_name or topic.system
+        lines.append(f"[Active topic: {active_label}]")
+    if history:
+        recent = history[-ROUTER_HISTORY_TURNS:]
+        lines.extend(f"{'User' if turn.role == 'user' else 'Ignis'}: {turn.text.strip()[:400]}" for turn in recent)
+    return "\n".join(lines) if lines else "(none)"
+
+
+def _clean_optional_system(raw_val: Any, allowed: set) -> Optional[str]:
+    if not raw_val:
+        return None
+    cleaned = str(raw_val).strip().lower()
+    return cleaned if cleaned in allowed else None
+
+
+def _clean_optional_str(raw_val: Any, max_len: int = 100) -> Optional[str]:
+    if not raw_val:
+        return None
+    cleaned = re.sub(r"\s+", " ", str(raw_val)).strip()[:max_len]
+    return cleaned or None
 
 
 def parse_route_decision(raw: str, system_keys: Iterable[str]) -> Optional[RouteDecision]:
@@ -57,7 +107,7 @@ def parse_route_decision(raw: str, system_keys: Iterable[str]) -> Optional[Route
     if start == -1 or end == -1:
         return None
     try:
-        payload: Any = json.loads(text[start:end + 1])
+        payload: Any = json.loads(text[start : end + 1])
     except json.JSONDecodeError:
         return None
     if not isinstance(payload, dict):
@@ -66,15 +116,24 @@ def parse_route_decision(raw: str, system_keys: Iterable[str]) -> Optional[Route
     if intent not in ROUTE_INTENTS:
         intent = "other"
     allowed = set(system_keys)
-    system = payload.get("system")
-    system = str(system).strip().lower() if system else None
-    if system not in allowed:
-        system = None
-    game_title = payload.get("game_title")
-    game_title = str(game_title).strip()[:100] if game_title else None
-    search_query = payload.get("search_query")
-    search_query = re.sub(r"\s+", " ", str(search_query)).strip()[:MAX_SEARCH_QUERY_LENGTH] if search_query else ""
-    return RouteDecision(intent=intent, system=system, game_title=game_title, search_query=search_query)
+    system = _clean_optional_system(payload.get("system"), allowed)
+    negated_system = _clean_optional_system(payload.get("negated_system"), allowed)
+    game_title = _clean_optional_str(payload.get("game_title"), 100)
+    lookup_term = _clean_optional_str(payload.get("lookup_term"), 60)
+    mechanic_topic = _clean_optional_str(payload.get("mechanic_topic"), 60)
+    raw_tool_args = payload.get("tool_args")
+    tool_args = raw_tool_args if isinstance(raw_tool_args, dict) and raw_tool_args else None
+    search_query = _clean_optional_str(payload.get("search_query"), MAX_SEARCH_QUERY_LENGTH) or ""
+    return RouteDecision(
+        intent=intent,
+        system=system,
+        game_title=game_title,
+        search_query=search_query,
+        negated_system=negated_system,
+        lookup_term=lookup_term,
+        mechanic_topic=mechanic_topic,
+        tool_args=tool_args,
+    )
 
 
 class QueryRouter:
@@ -82,15 +141,21 @@ class QueryRouter:
         self._llm = llm
         self._timeout_seconds = timeout_seconds
 
-    async def aroute(self, question: str, history: Optional[List[ChatTurn]], system_keys: List[str]) -> Optional[RouteDecision]:
+    async def aroute(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        system_keys: List[str],
+        topic: Optional[IgnisTopic] = None,
+    ) -> Optional[RouteDecision]:
         messages = [
             SystemMessage(content=ROUTER_SYSTEM_PROMPT.format(systems=", ".join(system_keys))),
-            HumanMessage(content=f"Conversation:\n{format_router_history(history)}\n\nUser message:\n{question}"),
+            HumanMessage(content=f"Conversation:\n{format_router_history(history, topic)}\n\nUser message:\n{question}"),
         ]
         try:
             response = await asyncio.wait_for(self._llm.ainvoke(messages), timeout=self._timeout_seconds)
         except Exception as error:
-            logger.warning("Roteador de intenção indisponível; seguindo com as heurísticas locais: %s", error)
+            logger.warning("Roteador de intenção indisponível; seguindo com o motor semântico local: %s", error)
             return None
         content = response.content if isinstance(response.content, str) else str(response.content)
         decision = parse_route_decision(content, system_keys)

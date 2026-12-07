@@ -964,3 +964,91 @@ class BggSearchTests(unittest.TestCase):
         self.assertEqual(index.filter_for("The Resistance"), {"source": {"$in": ["ludopedia_77"]}})
         self.assertEqual(index.find_in_text("como funciona o jogo The Resistance?"), "A Resistência")
 
+
+class HybridSemanticNlpTests(unittest.TestCase):
+    def test_semantic_classifier_fuses_dense_embeddings_and_ngram_vectors(self):
+        from services.semantic_nlp import SemanticClassifier, build_hashed_ngram_vector, normalize_colloquial_pt
+
+        class DeterministicEmbeddings:
+            def embed_query(self, text: str):
+                return build_hashed_ngram_vector(text)[:128].tolist()
+
+        classifier = SemanticClassifier()
+        embeddings = DeterministicEmbeddings()
+        self.assertEqual(normalize_colloquial_pt("mim ajuda monta um boneco d cutulu"), "me ajuda monta um personagem de cutulu")
+        platform_hit = classifier.classify("cm faz pa tira barulho e tremedeira das tecla", embeddings=embeddings)
+        self.assertEqual(platform_hit.intent, "platform")
+        greeting_hit = classifier.classify("oii ignis td bao ctg mano", embeddings=embeddings)
+        self.assertEqual(greeting_hit.intent, "greeting")
+
+    def test_phonetic_and_reordered_matching_across_catalogs_and_tools(self):
+        catalog = SystemCatalog(
+            [
+                "DnD Livro do Jogador 5e.pdf",
+                "chamado-de-cthulhu-livro-basico.pdf",
+                "pathfinder-rpg-livro-basico.pdf",
+                "Tormenta20-Edicao-Jogo-do-Ano.pdf",
+            ]
+        )
+        self.assertEqual(catalog.detect("cm crio fixa no dungeos e dragos?"), "dnd5e")
+        self.assertEqual(catalog.detect("mim passa regra d patfainder"), "pathfinder")
+        self.assertEqual(catalog.detect("sanidade no kthulu"), "cthulhu")
+        self.assertEqual(catalog.detect("qual o tema da campanha Curse of Strahd?"), "dnd5e")
+
+        game_index = GameTitleIndex(
+            [
+                SourceRecord("ludopedia_1", "CATAN (The Settlers of Catan) - Regras oficiais", "Regras"),
+                SourceRecord("ludopedia_2", "Terraforming Mars - Manual em português", "Regras"),
+            ]
+        )
+        self.assertEqual(game_index.find_in_text("regras d mars terraforming"), "Terraforming Mars")
+        self.assertEqual(game_index.find_in_text("como q joga teraformig marz?"), "Terraforming Mars")
+        self.assertEqual(game_index.resolve("settlers catan"), "The Settlers of Catan")
+
+        with patch.dict(os.environ, {"ENABLE_FIVETOOLS_REMOTE_NAMES": "false"}):
+            tiefling = resolve_tabletop_tool_response("mim da ideia d nome pra um tieflin")
+            self.assertIsNotNone(tiefling)
+            self.assertTrue(tiefling.answer.startswith("Resultado (nome de tiefling): "))
+            coin = resolve_tabletop_tool_response("joga uma moedinha pa nois")
+            self.assertIsNotNone(coin)
+            self.assertTrue(coin.answer.startswith("Resultado da moeda: "))
+
+    def test_nlu_router_decision_takes_priority_in_aquery_for_tools_and_systems(self):
+        from services.query_router import QueryRouter
+
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf"])
+        service.game_index = GameTitleIndex([])
+        service.llm_chain = [LlmCandidate(LlmChainEntry("test", "m"), RunnableLambda(lambda _: "[confident] Resposta RAG"))]
+        service.llm = service.llm_chain[0].llm
+        service.enable_web_search = False
+
+        with patch.dict(os.environ, {"ENABLE_FIVETOOLS_REMOTE_NAMES": "false"}):
+            service.query_router = QueryRouter(
+                FakeRouterLlm(
+                    '{"intent":"tool_name","system":null,"game_title":null,"tool_args":{"category":"anao","gender":"female"},"search_query":""}'
+                ),
+                timeout_seconds=1,
+            )
+            tool_reply = asyncio.run(service.aquery("batiza minha guerreira barbudinha das minas"))
+            self.assertTrue(tool_reply.answer.startswith("Resultado (nome de anão): "))
+
+        service.query_router = QueryRouter(
+            FakeRouterLlm(
+                '{"intent":"ambiguous_mechanic","system":null,"game_title":null,"mechanic_topic":"combate","search_query":""}'
+            ),
+            timeout_seconds=1,
+        )
+        clarify_reply = asyncio.run(service.aquery("explica a porradaria na mesa"))
+        self.assertIn("regras de combate", clarify_reply.answer)
+
+        rule_docs = [Document(page_content="Ficha D&D", metadata={"source": "DnD Livro do Jogador 5e.pdf", "page": 12})] * 3
+        decision = RouteDecision("rules", "dnd5e", None, "D&D 5e criação de personagem")
+        with patch.object(service, "_asearch_vector_store", new=AsyncMock(return_value=rule_docs)) as search:
+            docs, topic = asyncio.run(
+                service._aretrieve("como crio ficha naquele jogo das masmorras e dragoes", False, None, None, decision)
+            )
+        self.assertEqual(topic.system, "dnd5e")
+        self.assertEqual(docs, rule_docs)
+        self.assertEqual(search.call_args.args[0], "D&D 5e criação de personagem")
+

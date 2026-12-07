@@ -8,6 +8,7 @@ import unicodedata
 import urllib.request
 
 from models.schemas import AskIgnisResponse, IgnisExpression, SpeechSegment
+from services.semantic_nlp import normalize_colloquial_pt, phonetic_key, string_similarity
 
 FIVETOOLS_NAMES_URLS = (
     "https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/names.json",
@@ -72,7 +73,7 @@ INLINE_DICE_NOTATION_PATTERN = re.compile(
 )
 
 NATURAL_DICE_SIDES_PATTERN = re.compile(
-    rf"\b(?:(?P<count>{WORD_NUMBER_PATTERN_PART})\s+)?dados?\s+(?:de\s+)?"
+    rf"\b(?:(?P<count>{WORD_NUMBER_PATTERN_PART})\s+)?dados?\s+(?:(?:de|d)\s+)?"
     rf"(?P<sides>{WORD_NUMBER_PATTERN_PART})"
     r"(?:\s*(?:lados?|faces?))?"
     r"(?:\s*(?:com\s+)?(?P<mod_sign>[+-]|mais|menos)\s*(?P<mod_val>\d{1,9}))?\b",
@@ -635,67 +636,123 @@ def build_dice_roll_spec(
     return DiceRollSpec(count=count, sides=sides, modifier=modifier, mode=mode, keep=keep)
 
 
+def is_pure_dice_notation(question: str) -> bool:
+    normalized = strip_accents(question.strip().lower())
+    return bool(normalized) and DIRECT_DICE_NOTATION_PATTERN.match(normalized) is not None
+
+
+def _resolve_fuzzy_name_category(text: str) -> Tuple[Optional[str], Optional[str]]:
+    colloquial = normalize_colloquial_pt(text)
+    tokens = [tok for tok in re.findall(r"[a-z]+", colloquial) if len(tok) >= 3]
+    gender: Optional[str] = None
+    for tok in tokens:
+        if tok.startswith(("masc", "homem")):
+            gender = "male"
+        elif tok.startswith(("fem", "mulher")):
+            gender = "female"
+        elif tok in ("virtude", "cla"):
+            gender = tok
+    for tok in tokens:
+        singular = PLURAL_CATEGORY_MAP.get(tok, tok[:-1] if tok.endswith("s") and tok[:-1] in CATEGORY_ALIASES else tok)
+        if singular in CATEGORY_ALIASES:
+            if not gender and singular in FEMININE_CATEGORY_TERMS:
+                gender = "female"
+            return singular, gender
+    best_alias: Optional[str] = None
+    best_score = 0.0
+    name_stop = {
+        "nome", "nomes", "gera", "gerar", "cria", "criar", "ideia", "ideias", "sugere", "sugestao",
+        "para", "quero", "preciso", "manda", "fala", "diz", "ignis", "mestre", "forja", "legal",
+        "bom", "boa", "brabo", "maneiro", "aleatorio", "masculino", "feminino",
+    }
+    for tok in tokens:
+        if tok in name_stop or len(tok) < 4:
+            continue
+        tok_phon = phonetic_key(tok)
+        for alias in CATEGORY_ALIASES:
+            if " " in alias:
+                continue
+            if tok_phon and tok_phon == phonetic_key(alias):
+                score = 0.95
+            else:
+                score = string_similarity(tok, alias)
+            if score >= 0.78 and score > best_score:
+                best_score = score
+                best_alias = alias
+    if best_alias:
+        if not gender and best_alias in FEMININE_CATEGORY_TERMS:
+            gender = "female"
+        return best_alias, gender
+    if any(tok in {"nome", "nomes"} for tok in tokens):
+        return "npc", gender
+    return None, gender
+
+
 def parse_dice_roll_request(question: str) -> Optional[DiceRollSpec]:
     normalized = strip_accents(question.strip().lower())
     if not normalized:
         return None
 
-    if ATTRIBUTE_ROLL_PATTERN.match(normalized):
-        return DiceRollSpec(count=4, sides=6, modifier=0, mode="attributes", keep=3)
+    colloquial = normalize_colloquial_pt(question)
+    for candidate in (normalized, colloquial):
+        if ATTRIBUTE_ROLL_PATTERN.match(candidate):
+            return DiceRollSpec(count=4, sides=6, modifier=0, mode="attributes", keep=3)
+        if ROLL_COMMAND_VERB_PATTERN.search(candidate) and re.search(r"\batributos?\b", candidate) and not DICE_INTERROGATIVE_GUARD_PATTERN.search(candidate):
+            return DiceRollSpec(count=4, sides=6, modifier=0, mode="attributes", keep=3)
 
-    direct_match = DIRECT_DICE_NOTATION_PATTERN.match(normalized)
-    if direct_match:
-        return build_dice_roll_spec(
-            direct_match.group("count"),
-            direct_match.group("sides"),
-            direct_match.group("mod_sign"),
-            direct_match.group("mod_val"),
-            keep_mode=direct_match.group("keep_mode"),
-            keep_val=direct_match.group("keep_val"),
-            adv_word=direct_match.group("adv"),
-        )
+        direct_match = DIRECT_DICE_NOTATION_PATTERN.match(candidate)
+        if direct_match:
+            return build_dice_roll_spec(
+                direct_match.group("count"),
+                direct_match.group("sides"),
+                direct_match.group("mod_sign"),
+                direct_match.group("mod_val"),
+                keep_mode=direct_match.group("keep_mode"),
+                keep_val=direct_match.group("keep_val"),
+                adv_word=direct_match.group("adv"),
+            )
 
-    if DICE_INTERROGATIVE_GUARD_PATTERN.search(normalized):
-        return None
+        if DICE_INTERROGATIVE_GUARD_PATTERN.search(candidate):
+            continue
 
-    if not ROLL_COMMAND_VERB_PATTERN.search(normalized):
-        return None
+        if not ROLL_COMMAND_VERB_PATTERN.search(candidate):
+            continue
 
-    adv_match = ADVANTAGE_WORD_PATTERN.search(normalized)
-    adv_word = adv_match.group("adv") if adv_match else None
-    drop_lowest = DROP_LOWEST_PATTERN.search(normalized) is not None
+        adv_match = ADVANTAGE_WORD_PATTERN.search(candidate)
+        adv_word = adv_match.group("adv") if adv_match else None
+        drop_lowest = DROP_LOWEST_PATTERN.search(candidate) is not None
 
-    inline_match = INLINE_DICE_NOTATION_PATTERN.search(normalized)
-    if inline_match:
-        raw_count = inline_match.group("count") or inline_match.group("word_count")
-        return build_dice_roll_spec(
-            raw_count,
-            inline_match.group("sides"),
-            inline_match.group("mod_sign"),
-            inline_match.group("mod_val"),
-            keep_mode=inline_match.group("keep_mode"),
-            keep_val=inline_match.group("keep_val"),
-            adv_word=adv_word,
-            drop_lowest=drop_lowest,
-        )
+        inline_match = INLINE_DICE_NOTATION_PATTERN.search(candidate)
+        if inline_match:
+            raw_count = inline_match.group("count") or inline_match.group("word_count")
+            return build_dice_roll_spec(
+                raw_count,
+                inline_match.group("sides"),
+                inline_match.group("mod_sign"),
+                inline_match.group("mod_val"),
+                keep_mode=inline_match.group("keep_mode"),
+                keep_val=inline_match.group("keep_val"),
+                adv_word=adv_word,
+                drop_lowest=drop_lowest,
+            )
 
-    natural_match = NATURAL_DICE_SIDES_PATTERN.search(normalized)
-    if natural_match:
-        return build_dice_roll_spec(
-            natural_match.group("count"),
-            natural_match.group("sides"),
-            natural_match.group("mod_sign"),
-            natural_match.group("mod_val"),
-            adv_word=adv_word,
-            drop_lowest=drop_lowest,
-        )
+        natural_match = NATURAL_DICE_SIDES_PATTERN.search(candidate)
+        if natural_match:
+            return build_dice_roll_spec(
+                natural_match.group("count"),
+                natural_match.group("sides"),
+                natural_match.group("mod_sign"),
+                natural_match.group("mod_val"),
+                adv_word=adv_word,
+                drop_lowest=drop_lowest,
+            )
 
-    range_match = NATURAL_RANGE_ROLL_PATTERN.search(normalized)
-    if range_match:
-        return build_dice_roll_spec("1", range_match.group("sides"))
+        range_match = NATURAL_RANGE_ROLL_PATTERN.search(candidate)
+        if range_match:
+            return build_dice_roll_spec("1", range_match.group("sides"))
 
-    if GENERIC_DICE_REQUEST_PATTERN.search(normalized):
-        return build_dice_roll_spec("1", "20", adv_word=adv_word)
+        if GENERIC_DICE_REQUEST_PATTERN.search(candidate):
+            return build_dice_roll_spec("1", "20", adv_word=adv_word)
 
     return None
 
@@ -879,6 +936,75 @@ def build_generated_name_response(raw_category: str, gender: Optional[str] = Non
     )
 
 
+def execute_routed_tool(intent: str, tool_args: Optional[dict], question: str) -> Optional[AskIgnisResponse]:
+    args = tool_args if isinstance(tool_args, dict) else {}
+    if intent == "tool_coin":
+        return build_coin_flip_response()
+    if intent == "tool_dice":
+        parsed = parse_dice_roll_request(question)
+        if parsed is not None:
+            return build_dice_roll_response(parsed)
+        mode = str(args.get("mode") or "").strip().lower() or None
+        if mode == "attributes":
+            return build_dice_roll_response(DiceRollSpec(count=4, sides=6, modifier=0, mode="attributes", keep=3))
+        sides = int(args["sides"]) if str(args.get("sides", "")).isdigit() else 20
+        count = int(args["count"]) if str(args.get("count", "")).isdigit() else (2 if mode in ("advantage", "disadvantage") else 1)
+        raw_mod = args.get("modifier", 0)
+        try:
+            modifier = int(raw_mod)
+        except (TypeError, ValueError):
+            modifier = 0
+        keep = int(args["keep"]) if str(args.get("keep", "")).isdigit() else (1 if mode in ("advantage", "disadvantage") else None)
+        spec = DiceRollSpec(
+            count=max(1, min(count, MAX_DICE_COUNT)),
+            sides=max(2, min(sides, MAX_DICE_SIDES)),
+            modifier=max(-MAX_DICE_MODIFIER, min(modifier, MAX_DICE_MODIFIER)),
+            mode=mode if mode in ("advantage", "disadvantage", "keep_highest", "keep_lowest", "attributes") else None,
+            keep=keep,
+        )
+        return build_dice_roll_response(spec)
+    if intent in ("tool_turn_order", "tool_pick_option"):
+        raw_items = args.get("items")
+        if isinstance(raw_items, list):
+            items = [str(item).strip() for item in raw_items if str(item).strip()][:30]
+        elif isinstance(raw_items, str) and raw_items.strip():
+            items = split_candidate_items(raw_items)
+        else:
+            items = _extract_freeform_list_items(question)
+        if len(items) >= 2:
+            return build_turn_order_response(items) if intent == "tool_turn_order" else build_pick_option_response(items)
+        return None
+    if intent == "tool_name":
+        category = str(args.get("category") or "").strip()
+        gender = str(args.get("gender") or "").strip() or None
+        if category:
+            resolved_cat, resolved_gender = _resolve_fuzzy_name_category(category)
+            return build_generated_name_response(resolved_cat or category, gender=gender or resolved_gender)
+        fallback_cat, fallback_gender = _resolve_fuzzy_name_category(question)
+        if fallback_cat:
+            return build_generated_name_response(fallback_cat, gender=gender or fallback_gender)
+    return None
+
+
+def _extract_freeform_list_items(question: str) -> List[str]:
+    colon_split = re.split(r"[:\-]", question, maxsplit=1)
+    if len(colon_split) == 2:
+        items = split_candidate_items(colon_split[1])
+        if len(items) >= 2:
+            return items
+    cue_match = re.search(
+        r"\b(?:entre|dentre|jogadores|ordem|iniciativa|primeiro|comeca|escolhe|sorteia|embaralha)\b(?:\s+(?:a|o|os|as|de|dos|das|para|pra|ai|mim|nois|nos))*\s+(.+)$",
+        question.strip(),
+        flags=re.IGNORECASE,
+    )
+    if cue_match:
+        tail = re.sub(r"\s+(?:por\s+favor|pfv|pfvr|ai|agora|ignis|mestre)[?!.]*$", "", cue_match.group(1), flags=re.IGNORECASE)
+        items = split_candidate_items(tail)
+        if len(items) >= 2:
+            return items
+    return []
+
+
 def resolve_tabletop_tool_response(question: str) -> Optional[AskIgnisResponse]:
     dice_roll = parse_dice_roll_request(question)
     if dice_roll is not None:
@@ -887,14 +1013,23 @@ def resolve_tabletop_tool_response(question: str) -> Optional[AskIgnisResponse]:
     normalized = strip_accents(question.strip().lower())
     if not normalized:
         return None
+    colloquial = normalize_colloquial_pt(question)
 
-    if COIN_FLIP_PATTERN.match(normalized):
-        return build_coin_flip_response()
+    for candidate in (normalized, colloquial):
+        if COIN_FLIP_PATTERN.match(candidate):
+            return build_coin_flip_response()
+    if re.search(r"\b(?:cara\s+(?:ou|o)\s+coroa|(?:joga|lanca|gira|tira|sorteia|rola)\s+(?:uma\s+|a\s+|na\s+)?moeda)\b", colloquial):
+        if not DICE_INTERROGATIVE_GUARD_PATTERN.search(colloquial):
+            return build_coin_flip_response()
 
-    if not EXPLICIT_PLATFORM_GUARD_PATTERN.search(normalized):
+    if not EXPLICIT_PLATFORM_GUARD_PATTERN.search(colloquial):
         order_match = TURN_ORDER_PATTERN.match(question.strip())
         if order_match and strip_accents(order_match.group(0).lower()):
             items = split_candidate_items(order_match.group("items"))
+            if len(items) >= 2:
+                return build_turn_order_response(items)
+        if re.search(r"\b(?:ordem\s+(?:de\s+)?(?:turno|iniciativa|jogadores|mesa)|embaralha(?:r)?|define\s+(?:a\s+)?iniciativa)\b", colloquial):
+            items = _extract_freeform_list_items(question)
             if len(items) >= 2:
                 return build_turn_order_response(items)
 
@@ -903,11 +1038,25 @@ def resolve_tabletop_tool_response(question: str) -> Optional[AskIgnisResponse]:
             items = split_candidate_items(pick_match.group("items"))
             if len(items) >= 2:
                 return build_pick_option_response(items)
+        if re.search(r"\b(?:quem\s+(?:comeca|vai\s+primeiro|joga\s+primeiro)|(?:escolhe|sorteia|decide)\s+(?:um|uma|alguem|quem|qual))\b", colloquial):
+            items = _extract_freeform_list_items(question)
+            if len(items) >= 2:
+                return build_pick_option_response(items)
 
-        name_match = NAME_GENERATOR_PATTERN.match(normalized)
-        if name_match:
-            gender = name_match.group("pre_gender") or name_match.group("post_gender")
-            return build_generated_name_response(name_match.group("category"), gender=gender)
+        for candidate in (normalized, colloquial):
+            name_match = NAME_GENERATOR_PATTERN.match(candidate)
+            if name_match:
+                gender = name_match.group("pre_gender") or name_match.group("post_gender")
+                return build_generated_name_response(name_match.group("category"), gender=gender)
+
+        if re.search(r"\bnomes?\b", colloquial) and re.search(
+            r"\b(?:gera|gerar|cria|criar|inventa|sugere|sugestao|ideia|ideias|sorteia|manda|da|dar|quero|queria|preciso)\b",
+            colloquial,
+        ):
+            if not re.search(r"\b(?:qual\s+seu\s+nome|como\s+mudo\s+meu\s+nome|trocar\s+nome)\b", colloquial):
+                fuzzy_cat, fuzzy_gender = _resolve_fuzzy_name_category(question)
+                if fuzzy_cat:
+                    return build_generated_name_response(fuzzy_cat, gender=fuzzy_gender)
 
     return None
 
