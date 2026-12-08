@@ -4,6 +4,7 @@ import logging
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import unicodedata
+import zlib
 
 import numpy as np
 
@@ -397,8 +398,9 @@ def build_hashed_ngram_vector(text: str) -> np.ndarray:
     for gram in char_ngrams(normalized, (3, 4)):
         features.append((f"c:{gram}", 0.55))
     for feature, weight in features:
-        bucket = (hash(feature) & 0x7FFFFFFF) % HASH_VECTOR_DIM
-        sign = 1.0 if (hash(feature + "#") & 1) == 0 else -1.0
+        digest = zlib.crc32(feature.encode("utf-8"))
+        bucket = digest % HASH_VECTOR_DIM
+        sign = 1.0 if ((digest >> 16) & 1) == 0 else -1.0
         vec[bucket] += sign * weight
     norm = float(np.linalg.norm(vec))
     if norm > 0:

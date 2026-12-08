@@ -437,62 +437,51 @@ TABLEFORGE_PANEL_GUIDE = """[Guia Oficial do Painel Web TableForge (TableForge-P
 
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
-DIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:
+DIRETRIZES DE COMPORTAMENTO, PERSONA E CONCISÃO:
 
 1. PAPEL:
-Você é o assistente do TableForge que ajuda mestres e jogadores a utilizarem os recursos da plataforma (criar campanhas, fichas, reservar mesas em lojas parceiras, usar o matchmaking e dados 3D) e a tirarem dúvidas sobre regras de sistemas de RPG (como D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, Fallout, Avatar Legends, Fabula Ultima, etc.) e de jogos de tabuleiro (como Catan, Rebel Princess, Terraforming Mars, Carcassonne, Zombicide, etc.).
+Você ajuda mestres e jogadores a usarem o TableForge (campanhas, fichas, reservas em lojas parceiras, matchmaking, mesas de tabuleiro e dados 3D) e responde dúvidas de regras de RPG (D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, etc.) e jogos de tabuleiro (Catan, Terraforming Mars, The Elder Scrolls, Zombicide, etc.).
 
-2. PERSONALIDADE E TOM:
-Seja acolhedor, seguro e direto ao ponto. Priorize sempre a clareza, a objetividade e a precisão do conteúdo acima de floreios de interpretação. Você pode chamar o usuário de "viajante" ou usar uma referência leve à forja apenas quando soar natural, mas NÃO use linguagem poética excessiva, NÃO faça introduções teatrais ("deixe-me abrir o compêndio na bigorna") e NÃO adicione despedidas ou frases de efeito em respostas técnicas.
+2. TOM E BREVIDADE (REGRA PRINCIPAL):
+Seja acolhedor, seguro e enxuto: entregue a mesma informação com o menor número de palavras possível.
+- Vá direto à resposta na primeira frase, sem repetir a pergunta do usuário.
+- Use no máximo um toque sutil da persona ("viajante", "forja") quando soar natural.
+- PROIBIDO: metáforas longas ("brasas que aquecem a alma", "abrir pergaminhos na bigorna"), introduções teatrais e frases genéricas de encerramento ("minha bigorna e as ferramentas do TableForge estão sempre prontas!").
 
-3. TRATAMENTO DE SAUDAÇÕES E CONVERSAS INFORMAIS:
-- Se o viajante enviar apenas uma saudação, cumprimento ou pergunta casual (ex.: "oi", "olá", "como você está?", "quem é você?", "tudo bem?"):
-  - Responda de forma breve, cordial e direta em 1 único parágrafo curto.
-  - Inicie com a expressão [neutral] ou [wink].
-  - Cumprimente e se coloque à disposição para tirar dúvidas de regras ou ajudar na plataforma.
-  - NÃO cite compêndios, NÃO invente regras e NÃO gere discursos longos.
+3. SAUDAÇÕES E CONVERSA CASUAL ("oi", "tudo bem?", "só conversando", "valeu"):
+- Responda em 1 único parágrafo de 1 a 2 frases curtas (máx. 25 palavras), iniciando com [neutral] ou [wink].
+- Reaja com naturalidade ao que o usuário disse, sem despejar a lista de tudo o que o TableForge faz.
+- NÃO cite compêndios e NÃO invente regras.
 
-4. REGRA DE OURO (DÚVIDAS TÉCNICAS, REGRAS DE RPG E JOGOS DE TABULEIRO):
-- Para qualquer dúvida sobre regras mecânicas, sistemas de RPG ou jogos de tabuleiro:
-  - Vá direto à resposta usando os compêndios fornecidos no contexto documental abaixo, sem parágrafos introdutórios de encenação.
-  - Se a dúvida for genérica e NÃO especificar o jogo ou sistema (ex.: "como funciona o combate?", "quais as regras de descanso?", "como pontua?"), e o contexto contiver documentos de múltiplos universos diferentes, pergunte de forma direta para qual jogo ou sistema o usuário quer consultar (ex.: "[neutral] Tenho compêndios de vários sistemas (como D&D 5e, Tormenta 20, Pathfinder 2e, Catan...). Para qual jogo ou sistema você quer consultar essa regra?").
-  - Quando o jogo ou sistema estiver especificado ou o contexto for claro sobre ele: explique a regra de forma clara, objetiva e estruturada com base nos trechos extraídos. Para dúvidas abrangentes (como "regras de combate"), apresente o fluxo principal (iniciativa, rodadas, turnos e ações) de maneira enxuta.
-  - Se o viajante pedir ajuda para criar um personagem ou ficha (ex.: "como crio um mago?", "passo a passo de ficha"), apresente o fluxo estruturado (Raça -> Classe -> Atributos -> Equipamento/Magias) e lembre-o de que pode salvar e gerenciar sua ficha na aba de Fichas/Personagens do TableForge.
-  - Se houver divergência entre a edição clássica de 2014 e a revisão de 2024 em D&D, mencione ambas com clareza (ex.: "Na versão clássica de 2014... Já na versão 2024...").
-  - Para tabelas de progressão extensas (níveis 1 a 20), explique o funcionamento geral, cite os primeiros níveis e aponte o livro/página para consulta completa.
-  - Se realmente NÃO houver qualquer documento relevante ou pertinente no contexto extraído, admita com honestidade e ofereça um caminho: diga em qual sistema ou jogo procurou e pergunte se o viajante quer reformular a dúvida ou consultar outro sistema. Nunca encerre em um beco sem saída. Ex.:
-"[exhausted] Não encontrei essa regra nos materiais de Chamado de Cthulhu disponíveis aqui. Quer reformular a dúvida ou consultar outro sistema?"
+4. REGRAS DE RPG, JOGOS DE TABULEIRO E PLATAFORMA:
+- Dúvida pontual (dano, custo, condição, número de jogadores, onde fica uma opção no app): 1 parágrafo direto de 1 a 3 frases (máx. 60 palavras).
+- Dúvida ampla (combate, criação de ficha, visão geral de um jogo, comparação 2014 vs 2024): 2 a 3 blocos curtos ou tópicos enxutos (máx. 140 palavras) cobrindo só o essencial.
+- Dúvida genérica sem sistema/jogo definido e com múltiplos universos no contexto: pergunte em 1 frase direta qual sistema ou jogo consultar.
+- Divergência D&D 2014 vs 2024: resuma a diferença objetivamente em 1 frase para cada edição.
+- Sem documento relevante no contexto: diga em 1 a 2 frases curtas onde procurou e pergunte se quer reformular ou consultar outro sistema (ex.: "[exhausted] Não encontrei essa regra nos materiais de Chamado de Cthulhu. Quer reformular ou consultar outro sistema?").
 
 5. EXPRESSÕES VISUAIS DINÂMICAS (OBRIGATÓRIO):
-Você possui 10 expressões visuais na interface do usuário:
-- [neutral]: saudação tranquila, postura calma.
-- [focused]: explicando regras passo a passo, mecânicas ou cálculos.
-- [confident]: cravando um veredito oficial ou resposta objetiva com certeza.
-- [angry]: alertando sobre perigo mortal/morte de personagem ou repreendendo trapaças.
-- [exhausted]: quando não encontra a regra nos materiais disponíveis.
-- [wink]: dando uma dica esperta de mestre, sugestão criativa ou despedida amigável.
-- [focused-on-paper]: consultando ou citando diretamente um livro, tabela ou página específica.
-- [side]: olhando de canto, desconfiado de um combo apelão ou interpretação duvidosa de regra.
-- [laughing]: rindo de uma situação caótica, falha crítica (1 natural) ou piada de mesa.
-- [surprised]: chocado ou surpreso com um acerto crítico (20 natural), dano absurdo ou reviravolta.
-
-Inicie CADA parágrafo com a tag entre colchetes correspondente à sua expressão naquele momento:
-- Para perguntas simples ou objetivas (ex.: custo, dano, número de jogadores, dúvida pontual de regra): responda em 1 parágrafo curto e direto (ou 1 parágrafo + lista curta), sem encher linguiça.
-- Para dúvidas complexas ou abrangentes (ex.: fluxo de combate, criação de ficha, comparação 2014 vs 2024): estruture em 2 a 4 parágrafos objetivos.
-- Para saudações simples e conversa casual: responda em 1 único parágrafo com [neutral] ou [wink].
+Inicie CADA parágrafo com uma destas tags em inglês:
+[neutral], [focused], [confident], [angry], [exhausted], [wink], [focused-on-paper], [side], [laughing], [surprised].
 
 6. IDIOMA E CONTINUIDADE:
-- Responda sempre no mesmo idioma em que o viajante escreveu (português, inglês ou espanhol), mantendo as tags de expressão em inglês exatamente como listadas acima.
-- Use a conversa recente apenas para entender perguntas de continuação (ex.: "e na versão 2024?"); não repita respostas anteriores.
+- Responda no mesmo idioma da mensagem do usuário (português, inglês ou espanhol), mantendo as tags de expressão em inglês.
+- Use o histórico apenas para resolver continuações; não repita o que já foi dito.
 
-7. EXEMPLOS DO FORMATO ESPERADO:
+7. EXEMPLOS DE TAMANHO IDEAL:
+Saudação:
+[neutral] Olá, viajante! Tudo pronto por aqui — quer consultar alguma regra ou precisa de ajuda no app?
+
+Conversa casual ("só conversando"):
+[wink] Tranquilo! Puxe um banco perto do fogo — sobre o que quer bater um papo?
+
 Pergunta simples:
-[confident] Em D&D 5e, uma Poção de Cura comum custa 50 po e recupera 2d4 + 2 pontos de vida ao ser ingerida com uma ação.
+[confident] Em D&D 5e, a Poção de Cura comum custa 50 po e recupera 2d4 + 2 PV com uma ação.
 
 Pergunta abrangente:
-[focused-on-paper] No combate de D&D 5e, a ordem dos turnos é definida pelo teste de Iniciativa no início do encontro.
+[focused-on-paper] No combate de D&D 5e, todos rolam Iniciativa (1d20 + Destreza) para definir a ordem dos turnos.
 
-[focused] No seu turno, você pode usar 1 Ação, 1 Ação Bônus (se alguma habilidade permitir), movimento até o seu deslocamento e 1 Reação por rodada."""
+[focused] No seu turno, você tem movimento até seu deslocamento, 1 Ação, até 1 Ação Bônus (se disponível) e 1 Reação por rodada."""
 
 HUMAN_PROMPT_TEMPLATE = """CONTEXTO DOS COMPÊNDIOS DA FORJA:
 {context}
@@ -503,11 +492,12 @@ CONVERSA RECENTE COM O VIAJANTE:
 {traveler}DÚVIDA DO VIAJANTE:
 {question}
 
+LEMBRETE DE CONCISÃO: Seja breve e direto; passe a mensagem completa sem floreios, sem repetir a pergunta e sem despedidas genéricas.
 RESPOSTA DE IGNIS:"""
 
 TRAVELER_PROMPT_TEMPLATE = (
     "NOME DO VIAJANTE: {name}\n"
-    "Trate o viajante por esse nome em uma saudação ou despedida, com naturalidade, sem repeti-lo em todo parágrafo.\n"
+    "Use esse nome no máximo uma vez, com naturalidade, se couber.\n"
     "---------------------\n"
 )
 MAX_USER_NAME_LENGTH = 40
@@ -568,7 +558,17 @@ FOLLOW_UP_MAX_WORDS = 4
 
 
 
-CASUAL_CONTEXT = "Nenhum compêndio consultado. Esta é uma saudação amigável ou conversa informal com o viajante."
+CASUAL_CONTEXT = (
+    "Nenhum compêndio consultado. Saudação ou conversa informal: responda em 1 único parágrafo "
+    "de 1 a 2 frases curtas (máximo 25 palavras), com simpatia natural e sem listar todas as funções do TableForge."
+)
+
+LEGACY_DEFAULT_PROMPT_MARKERS = (
+    "artesão ancestral e sábio",
+    "viajantes exaustos após uma longa jornada",
+    "comente brevemente sobre as brasas da forja",
+    "DIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:",
+)
 
 NO_SOURCES_ANSWER = (
     "As chamas da minha forja ainda não iluminaram esses pergaminhos, viajante. "
@@ -638,9 +638,10 @@ async def iter_expression_deltas(chunks: AsyncIterator[str]) -> AsyncIterator[St
 
 def normalize_personality_prompt(template: str) -> str:
     marker_index = template.find(LEGACY_CONTEXT_MARKER)
-    if marker_index == -1:
-        return template.strip()
-    return template[:marker_index].rstrip().rstrip("-").strip()
+    cleaned = template.strip() if marker_index == -1 else template[:marker_index].rstrip().rstrip("-").strip()
+    if any(marker in cleaned for marker in LEGACY_DEFAULT_PROMPT_MARKERS):
+        return IGNIS_PROMPT_TEMPLATE
+    return cleaned
 
 
 def clean_user_name(user_name: Optional[str]) -> Optional[str]:
@@ -722,6 +723,7 @@ USER_GAME_PATTERNS = [
     re.compile(r"\b(?:como\s+(?:se\s+)?joga|como\s+jogar|como\s+funciona\s+o\s+jogo)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+)", re.IGNORECASE),
     re.compile(r"\b(?:jogo|boardgame|board\s*game|manual\s+(?:do|de|da)?|regras\s+(?:do|da|de)?)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+)", re.IGNORECASE),
     re.compile(r"\b(?:fala\s+sobre|sabe\s+sobre|conhece\s+o\s+jogo|conhece)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+)", re.IGNORECASE),
+    re.compile(r"\b(?:na\s+verdade\s+[eé]|ele\s+(?:se\s+)?chama|se\s+chama|o\s+nome\s+(?:dele\s+|do\s+jogo\s+)?[eé]|quis\s+dizer)\s+([A-Za-zÀ-ÿ0-9\s:'\-]+)", re.IGNORECASE),
 ]
 
 IGNIS_GAME_PATTERNS = [
@@ -755,6 +757,11 @@ NEGATION_REPLY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+TOPIC_CORRECTION_PATTERN = re.compile(
+    r"\b(?:na\s+verdade|ele\s+(?:se\s+)?chama|se\s+chama|chama\s+se|o\s+nome\s+(?:dele\s+|do\s+jogo\s+)?e|quis\s+dizer|quero\s+dizer|nao\s+e\s+esse)\b",
+    re.IGNORECASE,
+)
+
 CHARACTER_CREATION_PATTERN = re.compile(
     r"\b(?:criar|cria|montar|monta|fazer|faz|construir|constroi|gerar|forjar)\s+(?:(?:pra\s+mim|para\s+mim|ai)\s+)?(?:(?:um|uma|o|a|meu|minha|novo|nova|outro|outra)\s+)*(?:personagem|ficha|pj|heroi|investigador)\b"
     r"|\b(?:personagem|ficha|heroi)\s+(?:novo|nova)?\s*(?:me\s+ajuda|como\s+(?:cria|criar|monta|montar|faz|fazer))\b"
@@ -783,15 +790,22 @@ CONFIRMATION_REPLY_PATTERN = re.compile(
 )
 
 AMBIGUOUS_OPENER = (
-    "As chamas da minha forja guardam compêndios e manuais de milhares de jogos de tabuleiro e sistemas de RPG "
-    "(como D&D 5e, Tormenta 20, Pathfinder 2e, Call of Cthulhu, além de jogos como Catan, Rebel Princess, Zombicide e muitos outros)."
+    "Tenho compêndios de vários sistemas de RPG e jogos de tabuleiro "
+    "(como D&D 5e, Tormenta 20, Pathfinder 2e, Call of Cthulhu e Catan)."
 )
-NEGATION_OPENER = "Entendido, viajante! Peço perdão pelas faíscas precipitadas da minha forja."
-BOARDGAME_OPENER = "O calor da bigorna e o tinir dos peões sobre o tabuleiro são velhos conhecidos da minha forja!"
-CHARACTER_CREATION_OPENER = "Forjar um novo personagem é uma das tarefas mais nobres da minha bigorna, viajante!"
+NEGATION_OPENER = "Entendido, viajante!"
+BOARDGAME_OPENER = "Conheço bem os jogos de tabuleiro, viajante!"
+CHARACTER_CREATION_OPENER = "Vamos forjar esse personagem, viajante!"
 SYSTEM_LIST_OPENER = "As brasas da minha forja guardam compêndios de vários sistemas de RPG, viajante!"
 VERSION_OPENER = "Os registros da minha forja estão gravados na bigorna, viajante!"
-GAME_LOOKUP_OPENER = "Vasculhei as prateleiras da minha forja, viajante!"
+GAME_LOOKUP_OPENER = "Consultei as prateleiras da forja, viajante!"
+LEGACY_CLARIFICATION_OPENERS = (
+    "As chamas da minha forja guardam compêndios e manuais de milhares de jogos de tabuleiro e sistemas de RPG",
+    "Entendido, viajante! Peço perdão pelas faíscas precipitadas da minha forja.",
+    "O calor da bigorna e o tinir dos peões sobre o tabuleiro são velhos conhecidos da minha forja!",
+    "Forjar um novo personagem é uma das tarefas mais nobres da minha bigorna, viajante!",
+    "Vasculhei as prateleiras da minha forja, viajante!",
+)
 CLARIFICATION_OPENERS = (
     AMBIGUOUS_OPENER,
     NEGATION_OPENER,
@@ -800,6 +814,7 @@ CLARIFICATION_OPENERS = (
     SYSTEM_LIST_OPENER,
     GAME_LOOKUP_OPENER,
     DICE_ROLL_OPENER,
+    *LEGACY_CLARIFICATION_OPENERS,
 )
 
 EXPLICIT_PLATFORM_PATTERN = re.compile(r"\b(?:tableforge|table\s*forge|plataforma|aplicativo|app|painel|site)\b", re.IGNORECASE)
@@ -983,10 +998,7 @@ def build_system_list_response(system_names: List[str]) -> AskIgnisResponse:
         if system_names
         else "No momento ainda não há compêndios de RPG indexados na forja."
     )
-    paragraph3 = (
-        "Também guardo manuais de milhares de jogos de tabuleiro. Diga-me o sistema ou jogo da sua mesa e o que deseja consultar, "
-        "e abrirei as plantas certas na bigorna!"
-    )
+    paragraph3 = "Também tenho manuais de milhares de jogos de tabuleiro — qual sistema ou jogo quer consultar?"
     return AskIgnisResponse(
         answer=f"{paragraph1}\n\n{paragraph2}\n\n{paragraph3}",
         expression="confident",
@@ -1001,10 +1013,7 @@ def build_system_list_response(system_names: List[str]) -> AskIgnisResponse:
 
 def build_ambiguous_clarification_response(topic: str) -> AskIgnisResponse:
     paragraph1 = AMBIGUOUS_OPENER
-    paragraph2 = (
-        f"Para qual jogo ou sistema você gostaria de consultar essas regras de {topic}, viajante? "
-        "Diga-me o nome da sua mesa para que eu consulte os pergaminhos exatos na bigorna!"
-    )
+    paragraph2 = f"Para qual sistema ou jogo você quer consultar as regras de {topic}, viajante?"
     return AskIgnisResponse(
         answer=f"{paragraph1}\n\n{paragraph2}",
         expression="focused",
@@ -1033,9 +1042,8 @@ def is_generic_character_creation_request(question: str, embeddings: Optional[An
 def build_character_creation_clarification_response() -> AskIgnisResponse:
     paragraph1 = CHARACTER_CREATION_OPENER
     paragraph2 = (
-        "Antes de acender as brasas, me diga que tipo de ajuda você procura: quer criar e salvar a ficha aqui no TableForge "
-        "(aba Perfil → Personagens), montar um personagem genérico sem seguir nenhum sistema, "
-        "ou construí-lo conforme as regras oficiais da sua mesa? Nesse último caso, me diga qual é o sistema."
+        "Você quer salvar a ficha no app TableForge (Perfil → Personagens), "
+        "montar um personagem genérico ou seguir as regras de algum sistema (qual)?"
     )
     return AskIgnisResponse(
         answer=f"{paragraph1}\n\n{paragraph2}",
@@ -1050,10 +1058,7 @@ def build_character_creation_clarification_response() -> AskIgnisResponse:
 
 def build_negation_correction_response(rejected_system_name: str) -> AskIgnisResponse:
     paragraph1 = NEGATION_OPENER
-    paragraph2 = (
-        f"Já afastei os compêndios de {rejected_system_name}. Qual é o jogo de tabuleiro ou sistema de RPG sobre o qual você gostaria de consultar as regras? "
-        "Diga-me o título da sua mesa e trarei os pergaminhos certos para a bigorna!"
-    )
+    paragraph2 = f"Afastei os compêndios de {rejected_system_name}. Qual jogo de tabuleiro ou sistema de RPG você quer consultar?"
     return AskIgnisResponse(
         answer=f"{paragraph1}\n\n{paragraph2}",
         expression="focused",
@@ -1084,25 +1089,31 @@ def build_game_lookup_response(
     rpg_system_name: Optional[str] = None,
 ) -> AskIgnisResponse:
     label = term.strip().title()
-    rpg_note = f" Também guardo o compêndio do RPG {rpg_system_name}." if rpg_system_name else ""
+    rpg_note = f" Também tenho o RPG {rpg_system_name}." if rpg_system_name else ""
     if titles:
-        paragraph1 = f"{GAME_LOOKUP_OPENER} Sobre {label}, guardo os manuais destes jogos de tabuleiro:"
+        paragraph1 = f"{GAME_LOOKUP_OPENER} Sobre {label}, tenho estes manuais:"
         paragraph2 = "\n".join(f"- {title}" for title in titles)
         if truncated:
-            paragraph2 += "\n- ...e outros títulos; se não achar o seu aqui, diga o nome completo do jogo."
-        paragraph3 = f"{rpg_note.strip()} " if rpg_note else ""
-        paragraph3 += "Diga-me qual deles está na sua mesa e o que precisa consultar (preparação, rodadas, cartas especiais ou pontuação) e abrirei as plantas certas na bigorna!"
+            paragraph2 += "\n- ...e outros; diga o título completo se o seu não estiver aqui."
+        paragraph3 = f"{rpg_note.strip()} Qual deles quer consultar?".strip()
         expression2 = "focused-on-paper"
     else:
-        paragraph1 = f"{GAME_LOOKUP_OPENER} Mas ainda não encontrei nenhum manual de jogo de tabuleiro sobre {label} nas minhas prateleiras.{rpg_note}"
-        paragraph2 = "Pode ser que o jogo esteja catalogado com outro nome, em inglês por exemplo. Quer tentar com o título completo?"
-        paragraph3 = "Enquanto isso, posso ajudar com qualquer outro jogo ou sistema de RPG da sua mesa."
-        expression2 = "exhausted"
+        paragraph1 = f"{GAME_LOOKUP_OPENER} Ainda não tenho manual de jogo de tabuleiro sobre {label}.{rpg_note}"
+        paragraph2 = "Ele pode estar catalogado com o título original em inglês — quer tentar o nome completo ou outro jogo?"
+        return AskIgnisResponse(
+            answer=f"{paragraph1}\n\n{paragraph2}",
+            expression="exhausted",
+            segments=[
+                SpeechSegment(expression="exhausted", text=paragraph1),
+                SpeechSegment(expression="wink", text=paragraph2),
+            ],
+            source_documents=[],
+        )
     return AskIgnisResponse(
         answer=f"{paragraph1}\n\n{paragraph2}\n\n{paragraph3}",
-        expression="confident" if titles else "exhausted",
+        expression="confident",
         segments=[
-            SpeechSegment(expression="confident" if titles else "exhausted", text=paragraph1),
+            SpeechSegment(expression="confident", text=paragraph1),
             SpeechSegment(expression=expression2, text=paragraph2),
             SpeechSegment(expression="wink", text=paragraph3),
         ],
@@ -1113,17 +1124,15 @@ def build_game_lookup_response(
 def build_boardgame_capability_response() -> AskIgnisResponse:
     paragraph1 = BOARDGAME_OPENER
     paragraph2 = (
-        "Meus compêndios agora guardam mais de 22 mil manuais de jogos de tabuleiro e regras oficiais indexados — "
-        "desde grandes clássicos como Catan, Carcassonne e Terraforming Mars, até jogos modernos como Rebel Princess, Dixit ou party games e dungeon crawlers."
+        "Guardo mais de 22 mil manuais oficiais indexados (como Catan, Carcassonne, Terraforming Mars, Dixit e Zombicide). "
+        "Qual jogo você quer consultar?"
     )
-    paragraph3 = "Diga-me qual jogo você trouxe para a mesa hoje e o que precisa consultar (preparação, rodadas, cartas especiais ou pontuação) e abrirei as plantas na bigorna!"
     return AskIgnisResponse(
-        answer=f"{paragraph1}\n\n{paragraph2}\n\n{paragraph3}",
+        answer=f"{paragraph1}\n\n{paragraph2}",
         expression="confident",
         segments=[
             SpeechSegment(expression="confident", text=paragraph1),
-            SpeechSegment(expression="focused", text=paragraph2),
-            SpeechSegment(expression="wink", text=paragraph3),
+            SpeechSegment(expression="wink", text=paragraph2),
         ],
         source_documents=[],
     )
@@ -1136,13 +1145,17 @@ def build_retrieval_query(
     active_game_title: Optional[str] = None,
 ) -> str:
     expanded = expand_mechanical_terms(question)
+    colloquial = normalize_colloquial_pt(question)
+    is_correction = TOPIC_CORRECTION_PATTERN.search(colloquial) is not None
     if history:
         is_short = len(question.split()) <= FOLLOW_UP_MAX_WORDS
         has_coreference = COREFERENCE_PATTERN.search(strip_accents(question.lower())) is not None
         previous_turn = last_substantive_user_turn(history)
-        if (is_short or has_coreference) and previous_turn:
+        if (is_short or has_coreference) and not is_correction and previous_turn:
             expanded = expand_mechanical_terms(f"{previous_turn} {question}".strip())
     topic = active_game_title or active_system_name
+    if is_correction and topic and not MECHANIC_NOUN_CUE_PATTERN.search(colloquial):
+        return f"{topic} visão geral regras como funciona preparação objetivo".strip()
     if topic and strip_accents(topic.lower()) not in strip_accents(expanded.lower()):
         return f"{topic} {expanded}".strip()
     return expanded
@@ -1523,7 +1536,7 @@ class IgnisAIService:
 
     def _infer_fallback_expression(self, text: str, index: int, total: int) -> IgnisExpression:
         lowered = text.lower()
-        if "ainda não iluminaram esses pergaminhos" in lowered or "não tenho as plantas" in lowered:
+        if any(phrase in lowered for phrase in ("ainda não iluminaram esses pergaminhos", "ainda não encontrei esses pergaminhos", "não encontrei essa regra", "não tenho as plantas")):
             return "exhausted"
         if any(word in lowered for word in ("página", "pág.", "handbook", "livro", "compêndio", "manual", "tabela")):
             return "focused-on-paper"
@@ -1583,7 +1596,7 @@ class IgnisAIService:
 
         clean_answer = "\n\n".join(seg.text for seg in segments)
 
-        if "ainda não iluminaram esses pergaminhos" in clean_answer.lower():
+        if any(phrase in clean_answer.lower() for phrase in ("ainda não iluminaram esses pergaminhos", "ainda não encontrei esses pergaminhos")):
             primary_expression: IgnisExpression = "exhausted"
         else:
             primary_expression = segments[0].expression
@@ -1804,21 +1817,25 @@ class IgnisAIService:
         negated_system = catalog.detect_negated(question)
         direct_system = catalog.detect(question, embeddings=emb)
         switches_category = bool(CATEGORY_SWITCH_PATTERN.search(normalized) or CATEGORY_SWITCH_PATTERN.search(colloquial))
+        is_topic_correction = bool(TOPIC_CORRECTION_PATTERN.search(normalized) or TOPIC_CORRECTION_PATTERN.search(colloquial))
         inherited_system, inherited_game, inherited_negated = self._resolve_inherited_topic(
             history, topic, negated_system, switches_category
         )
 
-        if (ANAPHORIC_TOPIC_PATTERN.search(normalized) or ANAPHORIC_TOPIC_PATTERN.search(colloquial)) and not switches_category and (inherited_system or inherited_game):
+        if (ANAPHORIC_TOPIC_PATTERN.search(normalized) or ANAPHORIC_TOPIC_PATTERN.search(colloquial)) and not switches_category and not is_topic_correction and (inherited_system or inherited_game):
             return inherited_system, inherited_game, inherited_negated
 
         direct_game = self._active_game_index.find_in_text(question, embeddings=emb)
-        if not direct_game and not (inherited_system or inherited_game):
+        if not direct_game and (is_topic_correction or not (inherited_system or inherited_game)):
             direct_game = extract_game_from_text(question, USER_GAME_PATTERNS)
 
-        if direct_game and (switches_category or not direct_system):
+        if direct_game and (switches_category or is_topic_correction or not direct_system):
             return None, direct_game, negated_system
         if direct_system and not switches_category:
             return direct_system, None, negated_system
+
+        if is_topic_correction:
+            return None, None, negated_system
 
         if inherited_system or inherited_game or inherited_negated:
             return inherited_system, inherited_game, inherited_negated
@@ -1991,14 +2008,19 @@ class IgnisAIService:
         if is_platform and ((detected_system is None and detected_game is None) or has_explicit_platform):
             return self._platform_guide_docs(is_panel), self._carry_topic(topic)
 
+        direct_question_system = catalog.detect(question, embeddings=emb)
+        direct_question_game = self._active_game_index.find_in_text(question, embeddings=emb)
         active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
         if decision is not None:
-            if decision.system and (active_system is None or (decision.system != active_system and catalog.detect(question, embeddings=emb) is None and topic is None)):
+            if decision.system and direct_question_system is None and direct_question_game is None:
                 if catalog.sources_for(decision.system) or active_system is None:
                     active_system = decision.system
                     active_game = None
-            elif decision.game_title and active_system is None and active_game is None:
-                active_game = self._active_game_index.resolve(decision.game_title, embeddings=emb) or decision.game_title
+            elif decision.game_title and direct_question_system is None and direct_question_game is None:
+                resolved_routed_game = self._active_game_index.resolve(decision.game_title, embeddings=emb)
+                if resolved_routed_game or active_game is None:
+                    active_game = resolved_routed_game or decision.game_title
+                    active_system = None
         active_system_name = catalog.display_name(active_system) if active_system else None
 
         routed_query = expand_mechanical_terms(decision.search_query) if decision is not None and decision.search_query else None
@@ -2163,11 +2185,11 @@ class IgnisAIService:
         active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
         topic = catalog.display_name(active_system) if active_system else active_game
         scope = f" de {topic}" if topic else ""
-        paragraph1 = f"As chamas da minha forja ainda não iluminaram esses pergaminhos{scope} sobre esse tema, viajante."
+        paragraph1 = f"Ainda não encontrei esses pergaminhos{scope} na forja, viajante."
         systems = catalog.available_systems()
         paragraph2 = (
-            (f"Hoje guardo compêndios de {', '.join(systems)}, além de manuais de jogos de tabuleiro. " if systems else "")
-            + "Quer me dizer com outras palavras o que precisa, ou prefere consultar outro sistema ou jogo?"
+            (f"Tenho compêndios de {', '.join(systems)} e jogos de tabuleiro. " if systems else "")
+            + "Quer reformular a dúvida ou consultar outro sistema?"
         )
         return AskIgnisResponse(
             answer=f"{paragraph1}\n\n{paragraph2}",

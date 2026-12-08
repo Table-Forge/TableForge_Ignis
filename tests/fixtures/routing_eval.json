@@ -40,7 +40,7 @@
   {"question": "e as cartas especiais?", "topic": {"game_title": "Catan"}, "expect": {"game": "Catan"}},
   {"question": "quais boardgames de skyrim vc sabe regra?", "expect": {"intercept": "game_lookup", "game": "Skyrim"}},
   {"question": "que jogos de harry potter você tem?", "expect": {"intercept": "game_lookup"}},
-  {"question": "regras do skyrim adventure game", "expect": {"game": "Skyrim"}},
+  {"question": "regras do skyrim adventure game", "expect": {"game": "The Elder Scrolls V: Skyrim – The Adventure Game"}},
   {"question": "quais as regras de catan?", "expect": {"game": "CATAN"}},
   {"question": "quero jogar war", "expect": {}},
   {"question": "o que é um turno?", "expect": {}},
@@ -73,5 +73,8 @@
   {"question": "define a iniciativa ai pedro maria e lucas", "expect": {"intercept": "dice_roll"}},
   {"question": "rola 2 dado d 6 mais 3 pa mim", "expect": {"intercept": "dice_roll"}},
   {"question": "cm faz pa tira barulho e tremedeira das tecla?", "expect": {"platform": true}},
-  {"question": "aonde q muda cor do dado no cel?", "expect": {"platform": true}}
+  {"question": "aonde q muda cor do dado no cel?", "expect": {"platform": true}},
+  {"question": "me fala sobre o jogo do boardgame do skyrim?", "expect": {"game": "Skyrim"}},
+  {"question": "na verdade é o elder scrolls", "topic": {"game_title": "Doom: The Boardgame"}, "expect": {"game": "The Elder Scrolls: Betrayal of the Second Era"}},
+  {"question": "ele chama betrayal of a second era", "topic": {"game_title": "Doom: The Boardgame"}, "expect": {"game": "The Elder Scrolls: Betrayal of the Second Era"}}
 ]

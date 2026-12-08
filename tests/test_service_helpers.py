@@ -147,6 +147,8 @@ class PersonalityPromptTests(unittest.TestCase):
         legacy = "Você é Ignis.\n\n---------------------\nCONTEXTO DOS COMPÊNDIOS DA FORJA:\n{context}\n---------------------\n\nDÚVIDA DO VIAJANTE:\n{question}\n\nRESPOSTA DE IGNIS:"
         self.assertEqual(normalize_personality_prompt(legacy), "Você é Ignis.")
         self.assertEqual(normalize_personality_prompt(IGNIS_PROMPT_TEMPLATE), IGNIS_PROMPT_TEMPLATE)
+        old_gcs_poetic = "Você é Ignis.\nDIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:\nVocê é um artesão ancestral e sábio que abriga viajantes exaustos após uma longa jornada."
+        self.assertEqual(normalize_personality_prompt(old_gcs_poetic), IGNIS_PROMPT_TEMPLATE)
 
     def test_config_rejects_too_short_prompt(self):
         with self.assertRaises(ValueError):
@@ -971,7 +973,7 @@ class HybridSemanticNlpTests(unittest.TestCase):
 
         class DeterministicEmbeddings:
             def embed_query(self, text: str):
-                return build_hashed_ngram_vector(text)[:128].tolist()
+                return build_hashed_ngram_vector(text).tolist()
 
         classifier = SemanticClassifier()
         embeddings = DeterministicEmbeddings()
@@ -1003,7 +1005,7 @@ class HybridSemanticNlpTests(unittest.TestCase):
         )
         self.assertEqual(game_index.find_in_text("regras d mars terraforming"), "Terraforming Mars")
         self.assertEqual(game_index.find_in_text("como q joga teraformig marz?"), "Terraforming Mars")
-        self.assertEqual(game_index.resolve("settlers catan"), "The Settlers of Catan")
+        self.assertEqual(game_index.resolve("settlers catan"), "CATAN (The Settlers of Catan)")
 
         with patch.dict(os.environ, {"ENABLE_FIVETOOLS_REMOTE_NAMES": "false"}):
             tiefling = resolve_tabletop_tool_response("mim da ideia d nome pra um tieflin")
@@ -1051,4 +1053,41 @@ class HybridSemanticNlpTests(unittest.TestCase):
         self.assertEqual(topic.system, "dnd5e")
         self.assertEqual(docs, rule_docs)
         self.assertEqual(search.call_args.args[0], "D&D 5e criação de personagem")
+
+    def test_elder_scrolls_subtitles_local_pdfs_and_topic_correction_override_wrong_game(self):
+        records = [
+            SourceRecord("ludopedia_172058", "Doom: The Boardgame - resumo de regras", "Regras"),
+            SourceRecord("ludopedia_186718", "The Elder Scrolls V: Skyrim – The Adventure Game - Livro de Regras", "Regras"),
+            SourceRecord("ludopedia_340783", "The Elder Scrolls: Betrayal of the Second Era - Tradução das Erratas", "Regras Traduzidas"),
+            SourceRecord(
+                "the_elder_scrolls_b_livro_de_regras_asmodee_pt_338783.pdf",
+                "the elder scrolls b livro de regras asmodee pt 338783",
+                None,
+            ),
+            SourceRecord("TES_Rulebook.pdf", "TES Rulebook", None),
+        ]
+        index = GameTitleIndex(
+            records,
+            ludopedia_games_by_id={"338783": "The Elder Scrolls: Betrayal of the Second Era"},
+        )
+        self.assertNotEqual(index.find_in_text("me fala sobre o jogo do boardgame do skyrim?"), "Doom: The Boardgame")
+        self.assertEqual(index.find_in_text("na verdade é o elder scrolls"), "The Elder Scrolls: Betrayal of the Second Era")
+        self.assertEqual(index.find_in_text("ele chama betrayal of a second era"), "The Elder Scrolls: Betrayal of the Second Era")
+        sources = index.sources_for("The Elder Scrolls: Betrayal of the Second Era")
+        self.assertIn("the_elder_scrolls_b_livro_de_regras_asmodee_pt_338783.pdf", sources)
+        self.assertIn("TES_Rulebook.pdf", sources)
+        self.assertIn("ludopedia_340783", sources)
+
+        service = bare_service()
+        service.system_catalog = SystemCatalog([])
+        service.game_index = index
+        stale_topic = IgnisTopic(game_title="Doom: The Boardgame")
+        history = [
+            ChatTurn(role="user", text="me fala sobre o jogo do boardgame do skyrim?"),
+            ChatTurn(role="ignis", text="Entre os muitos compêndios, guardo Doom: The Boardgame..."),
+            ChatTurn(role="user", text="na verdade é o elder scrolls"),
+            ChatTurn(role="ignis", text="As chamas ainda buscam..."),
+        ]
+        _, resolved_game, _ = service._resolve_active_topic("ele chama betrayal of a second era", history, stale_topic)
+        self.assertEqual(resolved_game, "The Elder Scrolls: Betrayal of the Second Era")
 
