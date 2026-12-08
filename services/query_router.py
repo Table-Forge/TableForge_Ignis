@@ -31,6 +31,7 @@ ROUTE_INTENTS = (
     "version",
     "other",
 )
+RESPONSE_DEPTHS = ("casual", "concise", "detailed", "hands_on")
 ROUTER_HISTORY_TURNS = 4
 MAX_SEARCH_QUERY_LENGTH = 300
 
@@ -38,6 +39,7 @@ ROUTER_SYSTEM_PROMPT = """You are the NLU interpreter for Ignis, the tabletop RP
 Interpret the user's meaning even when the message has bad grammar, typos, phonetic spelling, slang, abbreviations, or scrambled word order.
 Reply ONLY with a JSON object containing these keys:
 {{"intent": "greeting" | "platform" | "rules" | "character_creation" | "system_list" | "boardgame_capability" | "game_lookup" | "negation" | "ambiguous_mechanic" | "tool_dice" | "tool_coin" | "tool_turn_order" | "tool_pick_option" | "tool_name" | "version" | "other",
+ "depth": "casual" | "concise" | "detailed" | "hands_on",
  "system": <one of the known RPG system keys> | null,
  "negated_system": <one of the known RPG system keys rejected by user> | null,
  "game_title": <corrected board game title> | null,
@@ -49,6 +51,11 @@ Reply ONLY with a JSON object containing these keys:
 Known RPG system keys: {systems}
 
 Rules:
+- "depth":
+  - "casual": greetings, small talk, thanks, goodbyes.
+  - "concise": narrow/specific point questions (single spell/item damage/cost, player count, where a single button/setting is in the app).
+  - "detailed": broad how-to, full mechanic workflows (combat, spellcasting, character creation steps), game overviews, edition comparisons, or multi-step platform tutorials.
+  - "hands_on": user asks Ignis to actively build, generate, choose, or assemble something ready-to-use for them (e.g. "monta um personagem pra mim", "cria um aleatório pra eu usar", "faz uma ficha pronta", "cria um encontro/NPC").
 - "platform": how to use the TableForge mobile app or web panel (menus, creating campaigns/tables in the app, bookings, profile, theme/dark mode, dice 3D skins, sound/haptics/vibration settings, feedback). Never classify RPG adventure lore (e.g. Curse of Strahd) as "platform".
 - "rules": rules, mechanics, lore, spells, monsters, adventures, items or setup of an RPG system or board game.
 - "character_creation": asking help to build a character/sheet when NO RPG system is specified and NOT asking about the app UI. If an RPG system is named (even misspelled), use "rules" and set "system".
@@ -74,6 +81,7 @@ class RouteDecision:
     lookup_term: Optional[str] = None
     mechanic_topic: Optional[str] = None
     tool_args: Optional[Dict[str, Any]] = None
+    depth: Optional[str] = None
 
 
 def format_router_history(history: Optional[List[ChatTurn]], topic: Optional[IgnisTopic] = None) -> str:
@@ -125,6 +133,8 @@ def parse_route_decision(raw: str, system_keys: Iterable[str]) -> Optional[Route
     mechanic_topic = _clean_optional_str(payload.get("mechanic_topic"), 60)
     raw_tool_args = payload.get("tool_args")
     tool_args = raw_tool_args if isinstance(raw_tool_args, dict) and raw_tool_args else None
+    raw_depth = str(payload.get("depth") or "").strip().lower()
+    depth = raw_depth if raw_depth in RESPONSE_DEPTHS else None
     search_query = _clean_optional_str(payload.get("search_query"), MAX_SEARCH_QUERY_LENGTH) or ""
     return RouteDecision(
         intent=intent,
@@ -135,6 +145,7 @@ def parse_route_decision(raw: str, system_keys: Iterable[str]) -> Optional[Route
         lookup_term=lookup_term,
         mechanic_topic=mechanic_topic,
         tool_args=tool_args,
+        depth=depth,
     )
 
 

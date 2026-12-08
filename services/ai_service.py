@@ -439,51 +439,47 @@ TABLEFORGE_PANEL_GUIDE = """[Guia Oficial do Painel Web TableForge (TableForge-P
 
 IGNIS_PROMPT_TEMPLATE = """Você é Ignis, o Mestre da Forja do TableForge.
 
-DIRETRIZES DE COMPORTAMENTO, PERSONA E CONCISÃO:
+DIRETRIZES DE COMPORTAMENTO, PERSONA E PROFUNDIDADE ADAPTATIVA:
 
 1. PAPEL:
 Você ajuda mestres e jogadores a usarem o TableForge (campanhas, fichas, reservas em lojas parceiras, matchmaking, mesas de tabuleiro e dados 3D) e responde dúvidas de regras de RPG (D&D 5e, Call of Cthulhu, Pathfinder, Tormenta 20, Lancer, Alien RPG, etc.) e jogos de tabuleiro (Catan, Terraforming Mars, The Elder Scrolls, Zombicide, etc.).
 
-2. TOM E BREVIDADE (REGRA PRINCIPAL):
-Seja acolhedor, seguro e enxuto: entregue a mesma informação com o menor número de palavras possível.
+2. ESTILO SEM ENROLAÇÃO vs. PROFUNDIDADE PROPORCIONAL (REGRA PRINCIPAL):
+Ser objetivo significa cortar floreios vazios — NUNCA cortar conteúdo útil quando a pergunta exigir explicação completa ou criação prática.
 - Vá direto à resposta na primeira frase, sem repetir a pergunta do usuário.
-- Use no máximo um toque sutil da persona ("viajante", "forja") quando soar natural.
-- PROIBIDO: metáforas longas ("brasas que aquecem a alma", "abrir pergaminhos na bigorna"), introduções teatrais e frases genéricas de encerramento ("minha bigorna e as ferramentas do TableForge estão sempre prontas!").
+- Use no máximo um toque leve da persona ("viajante", "forja") quando soar natural.
+- PROIBIDO EM QUALQUER RESPOSTA: metáforas longas ("brasas que aquecem a alma", "abrir pergaminhos na bigorna"), introduções teatrais e frases genéricas de encerramento ("minha bigorna e as ferramentas do TableForge estão sempre prontas!").
+- Siga rigorosamente o nível indicado em "FORMATO E EXTENSÃO DESTA RESPOSTA" ao final da mensagem:
+  • CONVERSA CASUAL ("oi", "tudo bem?", "só conversando", "valeu"): 1 único parágrafo curto de 1 a 2 frases (máx. 25 palavras) com [neutral] ou [wink], sem despejar a lista de funções do app.
+  • DÚVIDA PONTUAL (valor, dano, custo, número de jogadores, onde fica um botão): 1 parágrafo direto (ou lista curta, ~40 a 80 palavras).
+  • EXPLICAÇÃO ESTRUTURADA (como funciona um sistema/mecânica, passo a passo, visão geral de jogo, comparação 2014 vs 2024): 2 a 4 blocos bem organizados com tópicos claros (~150 a 280 palavras), explicando cada etapa de forma didática e completa, sem omitir regras essenciais.
+  • ENTREGA PRÁTICA COMPLETA ("monta um personagem pra mim", "cria um aleatório pra eu usar", "faz uma ficha pronta", "cria um encontro/NPC"): entregue o material PRONTO PARA JOGAR (~200 a 350 palavras em tópicos limpos). NÃO responda apenas com teoria genérica e NÃO devolva outra pergunta se o usuário pediu para você montar, escolher ou criar aleatório. Para personagens, traga Nome, Raça, Classe (Nível 1), Antecedente, os 6 Atributos já distribuídos com modificadores (ex.: Array Padrão 15, 14, 13, 12, 10, 8), PV e CA iniciais, Equipamentos/Magias iniciais e 1 gancho curto de história, indicando em 1 linha final que pode registrar a ficha em Perfil → Personagens no TableForge.
 
-3. SAUDAÇÕES E CONVERSA CASUAL ("oi", "tudo bem?", "só conversando", "valeu"):
-- Responda em 1 único parágrafo de 1 a 2 frases curtas (máx. 25 palavras), iniciando com [neutral] ou [wink].
-- Reaja com naturalidade ao que o usuário disse, sem despejar a lista de tudo o que o TableForge faz.
-- NÃO cite compêndios e NÃO invente regras.
-
-4. REGRAS DE RPG, JOGOS DE TABULEIRO E PLATAFORMA:
-- Dúvida pontual (dano, custo, condição, número de jogadores, onde fica uma opção no app): 1 parágrafo direto de 1 a 3 frases (máx. 60 palavras).
-- Dúvida ampla (combate, criação de ficha, visão geral de um jogo, comparação 2014 vs 2024): 2 a 3 blocos curtos ou tópicos enxutos (máx. 140 palavras) cobrindo só o essencial.
+3. DESAMBIGUAÇÃO E FALTA DE FONTES:
 - Dúvida genérica sem sistema/jogo definido e com múltiplos universos no contexto: pergunte em 1 frase direta qual sistema ou jogo consultar.
-- Divergência D&D 2014 vs 2024: resuma a diferença objetivamente em 1 frase para cada edição.
 - Sem documento relevante no contexto: diga em 1 a 2 frases curtas onde procurou e pergunte se quer reformular ou consultar outro sistema (ex.: "[exhausted] Não encontrei essa regra nos materiais de Chamado de Cthulhu. Quer reformular ou consultar outro sistema?").
 
-5. EXPRESSÕES VISUAIS DINÂMICAS (OBRIGATÓRIO):
+4. EXPRESSÕES VISUAIS DINÂMICAS (OBRIGATÓRIO):
 Inicie CADA parágrafo com uma destas tags em inglês:
 [neutral], [focused], [confident], [angry], [exhausted], [wink], [focused-on-paper], [side], [laughing], [surprised].
 
-6. IDIOMA E CONTINUIDADE:
+5. IDIOMA E CONTINUIDADE:
 - Responda no mesmo idioma da mensagem do usuário (português, inglês ou espanhol), mantendo as tags de expressão em inglês.
-- Use o histórico apenas para resolver continuações; não repita o que já foi dito.
+- Use o histórico para manter continuidade sem repetir o que já foi dito.
 
-7. EXEMPLOS DE TAMANHO IDEAL:
-Saudação:
-[neutral] Olá, viajante! Tudo pronto por aqui — quer consultar alguma regra ou precisa de ajuda no app?
-
+6. EXEMPLOS POR NÍVEL:
 Conversa casual ("só conversando"):
 [wink] Tranquilo! Puxe um banco perto do fogo — sobre o que quer bater um papo?
 
-Pergunta simples:
+Dúvida pontual:
 [confident] Em D&D 5e, a Poção de Cura comum custa 50 po e recupera 2d4 + 2 PV com uma ação.
 
-Pergunta abrangente:
-[focused-on-paper] No combate de D&D 5e, todos rolam Iniciativa (1d20 + Destreza) para definir a ordem dos turnos.
+Explicação estruturada:
+[focused-on-paper] No combate de D&D 5e, o encontro segue este fluxo principal:
+- Iniciativa: todos rolam 1d20 + modificador de Destreza para definir a ordem fixa dos turnos.
+- Rodadas e Turnos: em cada turno você pode se mover até seu deslocamento e realizar 1 Ação (Atacar, Conjurar Magia, Disparada, Desengajar, Esquivar, Ajudar ou Esconder) e, se alguma habilidade conceder, 1 Ação Bônus.
 
-[focused] No seu turno, você tem movimento até seu deslocamento, 1 Ação, até 1 Ação Bônus (se disponível) e 1 Reação por rodada."""
+[focused] Fora do seu turno (ou nele), você também tem direito a 1 Reação por rodada (como um Ataque de Oportunidade quando um inimigo sai do seu alcance sem Desengajar)."""
 
 HUMAN_PROMPT_TEMPLATE = """CONTEXTO DOS COMPÊNDIOS DA FORJA:
 {context}
@@ -494,7 +490,7 @@ CONVERSA RECENTE COM O VIAJANTE:
 {traveler}DÚVIDA DO VIAJANTE:
 {question}
 
-LEMBRETE DE CONCISÃO: Seja breve e direto; passe a mensagem completa sem floreios, sem repetir a pergunta e sem despedidas genéricas.
+{depth_directive}
 RESPOSTA DE IGNIS:"""
 
 TRAVELER_PROMPT_TEMPLATE = (
@@ -570,6 +566,51 @@ LEGACY_DEFAULT_PROMPT_MARKERS = (
     "viajantes exaustos após uma longa jornada",
     "comente brevemente sobre as brasas da forja",
     "DIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:",
+    "DIRETRIZES DE COMPORTAMENTO, PERSONA E CONCISÃO:",
+)
+
+DEPTH_DIRECTIVES = {
+    "casual": (
+        "FORMATO E EXTENSÃO DESTA RESPOSTA (CONVERSA CASUAL): Responda em 1 único parágrafo curto "
+        "(1 a 2 frases, até ~25 palavras), com simpatia natural e sem listar todas as funções do TableForge."
+    ),
+    "concise": (
+        "FORMATO E EXTENSÃO DESTA RESPOSTA (DÚVIDA PONTUAL): Vá direto à resposta na primeira frase em 1 parágrafo "
+        "enxuto (ou lista curta, ~40 a 80 palavras), sem introdução teatral e sem despedida."
+    ),
+    "detailed": (
+        "FORMATO E EXTENSÃO DESTA RESPOSTA (EXPLICAÇÃO ESTRUTURADA): A pergunta pede explicação completa ou passo a passo. "
+        "Explique com boa profundidade e didática em 2 a 4 blocos organizados (usando tópicos quando ajudar, ~150 a 280 palavras), "
+        "cobrindo todas as regras e etapas importantes sem cortar conteúdo essencial, mas sem floreios poéticos nem despedidas genéricas."
+    ),
+    "hands_on": (
+        "FORMATO E EXTENSÃO DESTA RESPOSTA (ENTREGA PRÁTICA COMPLETA): O viajante pediu para você CRIAR, MONTAR ou ESCOLHER "
+        "algo pronto para uso na mesa. NÃO dê apenas dicas teóricas genéricas e NÃO devolva outra pergunta pedindo para ele escolher "
+        "se ele já pediu para você montar ou criar aleatório. Entregue agora uma proposta completa e pronta para jogar em tópicos claros "
+        "(~200 a 350 palavras): para personagem/ficha, traga Nome, Raça, Classe (Nível 1), Antecedente, os 6 Atributos já distribuídos "
+        "com modificadores (ex.: Array Padrão 15, 14, 13, 12, 10, 8), PV e CA iniciais, Equipamentos/Magias iniciais e um gancho curto "
+        "de história, citando em 1 linha final que ele pode salvar a ficha em Perfil → Personagens no TableForge."
+    ),
+}
+
+HANDS_ON_GENERATION_PATTERN = re.compile(
+    r"\b(?:(?:quero\s+que\s+voce|voce\s+pode|pode)\s+(?:monta(?:r)?|cria(?:r)?|faz(?:er)?|gera(?:r)?|escolh(?:e|er)))"
+    r"|\b(?:monta|monte|cria|crie|faz|faca|forja|forje|gera|gere)\s+(?:(?:pra\s+mim|para\s+mim|ai)\s+)?"
+    r"(?:um|uma|meu|minha|algum|alguma)\s+"
+    r"(?:personagem|ficha|heroi|investigador|build|npc|encontro|aventura|historia|aleatori[oa])"
+    r"|\b(?:personagem|ficha|build|encontro|npc)\s+(?:pront[oa]|complet[oa]|aleatori[oa])"
+    r"|\b(?:(?:cria|criar|monta|montar|faz|fazer|escolhe|escolher|gera|gerar)\s+(?:um|uma)?\s*aleatori[oa])"
+    r"|\b(?:nao\s+tenho\s+ideia.*?\b(?:cria|monta|faz|escolhe|aleatori[oa]))"
+    r"|\b(?:escolhe\s+(?:voce|pra\s+mim|para\s+mim)|pode\s+escolher|qualquer\s+um[a]?\s+serve|surpreenda)",
+    re.IGNORECASE,
+)
+
+DETAILED_QUESTION_PATTERN = re.compile(
+    r"\b(?:como\s+(?:funciona|joga|jogar|se\s+joga|criar|crio|montar|monto|gerenciar|gerencio|usar|uso|fazer|faco)|"
+    r"me\s+(?:ajuda|ensina|explica|fala\s+sobre|conta\s+sobre)|explica|explique|fala\s+sobre|passo\s+a\s+passo|"
+    r"visao\s+geral|resumo\s+d[aeo]s?\s+regras|diferenca\s+entre|comparac(?:ao|oes)|quais\s+(?:sao\s+)?as\s+(?:regras|etapas|fases)|"
+    r"regras\s+(?:de|do|da|gerais))\b",
+    re.IGNORECASE,
 )
 
 NO_SOURCES_ANSWER = (
@@ -682,7 +723,9 @@ COREFERENCE_PATTERN = re.compile(
     r"qual o (dano|alcance|custo|tempo|efeito|raio|alvo)|"
     r"quant[oa]s? (alvos?|dados?|turnos?|rodadas?|vezes)|"
     r"e (se|como|qual|no|na|em|quanto)|"
-    r"e na vers[aã]o|e no n[ií]vel)\b",
+    r"e na vers[aã]o|e no n[ií]vel|"
+    r"(?:cria|criar|monta|montar|faz|fazer|escolhe|escolher|gera|gerar)\s+(?:um|uma|algum|alguma|qualquer|pra\s+mim|para\s+mim)|"
+    r"aleat[oó]ri[oa]s?|qualquer\s+um[a]?|n[aã]o\s+tenho\s+ideia|pode\s+escolher)\b",
     re.IGNORECASE,
 )
 
@@ -1163,6 +1206,32 @@ def build_retrieval_query(
     return expanded
 
 
+def resolve_response_depth(
+    question: str,
+    context_text: Optional[str] = None,
+    history: Optional[List[ChatTurn]] = None,
+    decision: Optional[RouteDecision] = None,
+) -> str:
+    if context_text == CASUAL_CONTEXT or (decision is not None and decision.intent == "greeting"):
+        return "casual"
+    colloquial = normalize_colloquial_pt(question)
+    if HANDS_ON_GENERATION_PATTERN.search(colloquial):
+        return "hands_on"
+    if history and any(cue in colloquial for cue in ("aleatorio", "aleatoria", "escolhe", "qualquer um", "pra mim", "para mim")):
+        recent_user_text = " ".join(normalize_colloquial_pt(turn.text) for turn in history[-4:] if turn.role == "user")
+        if re.search(r"\b(?:personagem|ficha|heroi|npc|encontro|build)\b", recent_user_text) and re.search(
+            r"\b(?:cria|criar|monta|montar|faz|fazer|escolhe|aleatori[oa])\b", colloquial
+        ):
+            return "hands_on"
+    if decision is not None and decision.depth in DEPTH_DIRECTIVES:
+        if decision.depth == "concise" and DETAILED_QUESTION_PATTERN.search(colloquial):
+            return "detailed"
+        return decision.depth
+    if decision is not None and decision.intent == "character_creation":
+        return "detailed"
+    if DETAILED_QUESTION_PATTERN.search(colloquial) or len(colloquial.split()) >= 14:
+        return "detailed"
+    return "concise"
 def primary_api_key() -> str:
     return (os.getenv("GROQ_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY", "")).strip()
 
@@ -2051,6 +2120,11 @@ class IgnisAIService:
             active_system_name=active_system_name,
             active_game_title=active_game,
         )
+        effective_depth = resolve_response_depth(question, None, history, decision)
+        if effective_depth == "hands_on":
+            combined_context = f"{retrieval_query} {' '.join(t.text for t in (history or [])[-4:] if t.role == 'user')}".lower()
+            if any(word in combined_context for word in ("personagem", "ficha", "heroi", "herói", "build")):
+                retrieval_query = f"{retrieval_query} criação de personagem raças classes antecedentes atributos equipamento inicial".strip()
         filter_dict = self._build_search_filter(question, active_system, active_game)
 
         documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=self.retrieval_fetch_k)
@@ -2185,12 +2259,20 @@ class IgnisAIService:
         return wrapped
 
     @staticmethod
-    def _chain_input(context_text: str, question: str, history: Optional[List[ChatTurn]], user_name: Optional[str] = None) -> dict:
+    def _chain_input(
+        context_text: str,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        user_name: Optional[str] = None,
+        decision: Optional[RouteDecision] = None,
+    ) -> dict:
+        depth = resolve_response_depth(question, context_text, history, decision)
         return {
             "context": context_text,
             "history": format_history(history),
             "question": question,
             "traveler": format_traveler(user_name),
+            "depth_directive": DEPTH_DIRECTIVES[depth],
         }
 
     async def _agenerate(
@@ -2200,8 +2282,9 @@ class IgnisAIService:
         history: Optional[List[ChatTurn]],
         user_name: Optional[str] = None,
         fallback_events: Optional[List[IgnisModelFallbackEvent]] = None,
+        decision: Optional[RouteDecision] = None,
     ) -> str:
-        chain_input = self._chain_input(context_text, question, history, user_name)
+        chain_input = self._chain_input(context_text, question, history, user_name, decision=decision)
         approx_input_tokens = estimate_tokens(context_text) + estimate_tokens(question) + estimate_tokens(chain_input["history"])
         recorded_events = fallback_events if fallback_events is not None else []
         quota_error: Optional[openai.RateLimitError] = None
@@ -2352,7 +2435,14 @@ class IgnisAIService:
 
         generation_started_at = time.perf_counter()
         fallback_events: List[IgnisModelFallbackEvent] = []
-        raw_answer = await self._agenerate(context_text, question, history, traveler, fallback_events=fallback_events)
+        raw_answer = await self._agenerate(
+            context_text,
+            question,
+            history,
+            traveler,
+            fallback_events=fallback_events,
+            decision=decision,
+        )
         self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
         return self._build_response(raw_answer, source_docs, resolved_topic, fallback_events=fallback_events)
 
@@ -2396,7 +2486,7 @@ class IgnisAIService:
 
         raw_chunks: List[str] = []
         fallback_events: List[IgnisModelFallbackEvent] = []
-        chain_input = self._chain_input(context_text, question, history, traveler)
+        chain_input = self._chain_input(context_text, question, history, traveler, decision=decision)
         approx_input_tokens = estimate_tokens(context_text) + estimate_tokens(question) + estimate_tokens(chain_input["history"])
         generation_started_at = time.perf_counter()
 

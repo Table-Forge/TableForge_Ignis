@@ -13,6 +13,8 @@ from langchain_openai import ChatOpenAI
 
 from models.schemas import ChatTurn, IgnisConfig, IgnisProviderEntry, IgnisTopic
 from services.ai_service import (
+    CASUAL_CONTEXT,
+    DEPTH_DIRECTIVES,
     DiceRollSpec,
     GEMINI_BASE_URL,
     GROQ_BASE_URL,
@@ -34,6 +36,7 @@ from services.ai_service import (
     format_traveler,
     parse_dice_roll_request,
     personalize_response,
+    resolve_response_depth,
     resolve_tabletop_tool_response,
     expand_mechanical_terms,
     extract_game_from_text,
@@ -149,6 +152,8 @@ class PersonalityPromptTests(unittest.TestCase):
         self.assertEqual(normalize_personality_prompt(IGNIS_PROMPT_TEMPLATE), IGNIS_PROMPT_TEMPLATE)
         old_gcs_poetic = "Você é Ignis.\nDIRETRIZES FUNDAMENTAIS DE COMPORTAMENTO E PERSONA:\nVocê é um artesão ancestral e sábio que abriga viajantes exaustos após uma longa jornada."
         self.assertEqual(normalize_personality_prompt(old_gcs_poetic), IGNIS_PROMPT_TEMPLATE)
+        previous_concise_default = "Você é Ignis.\nDIRETRIZES DE COMPORTAMENTO, PERSONA E CONCISÃO:\n1. CONCISÃO E OBJETIVIDADE"
+        self.assertEqual(normalize_personality_prompt(previous_concise_default), IGNIS_PROMPT_TEMPLATE)
 
     def test_config_rejects_too_short_prompt(self):
         with self.assertRaises(ValueError):
@@ -1171,4 +1176,81 @@ class QuotaFallbackLoggingTests(unittest.TestCase):
         self.assertIsNone(attached[-1].activated_model)
         self.assertEqual(attached[-1].remaining_models_in_chain, 0)
         self.assertIn("0 restantes de 2", attached[-1].summary)
+
+
+class AdaptiveResponseDepthTests(unittest.TestCase):
+    def test_classifies_four_adaptive_depth_levels(self):
+        self.assertEqual(resolve_response_depth("Só conversando", context_text=CASUAL_CONTEXT), "casual")
+        self.assertEqual(
+            resolve_response_depth("Oi Ignis", decision=RouteDecision("greeting", None, None, "", depth="casual")),
+            "casual",
+        )
+        self.assertEqual(resolve_response_depth("Quanto custa uma Poção de Cura no D&D 5e?", context_text="ctx"), "concise")
+        self.assertEqual(resolve_response_depth("Onde mudo a cor dos dados no app?", context_text="ctx"), "concise")
+        self.assertEqual(resolve_response_depth("Como criar e gerenciar uma campanha?", context_text="ctx"), "detailed")
+        self.assertEqual(resolve_response_depth("Como funciona o combate no D&D 5e?", context_text="ctx"), "detailed")
+        self.assertEqual(resolve_response_depth("me ajuda a criar um personagem pra uma mesa de dnd", context_text="ctx"), "detailed")
+
+    def test_character_creation_dialogue_escalates_to_hands_on_and_preserves_retrieval_context(self):
+        history_turn_3 = [
+            ChatTurn(role="user", text="Como criar e gerenciar uma campanha?"),
+            ChatTurn(role="ignis", text="Para criar uma campanha, acesse Perfil > Campanhas > Criar Campanha."),
+            ChatTurn(role="user", text="me ajuda a criar um personagem pra uma mesa de dnd"),
+            ChatTurn(role="ignis", text="Para criar um personagem em D&D 5e, escolha raça, classe, atributos e antecedentes."),
+        ]
+        self.assertEqual(
+            resolve_response_depth("ok, mas quero que vc monte um personagem pra mim", context_text="ctx", history=history_turn_3),
+            "hands_on",
+        )
+
+        history_turn_4 = history_turn_3 + [
+            ChatTurn(role="user", text="ok, mas quero que vc monte um personagem pra mim"),
+            ChatTurn(role="ignis", text="Manuela, você prefere Guerreira Leonin ou Elfa Mago?"),
+        ]
+        elliptical_question = "não tenho ideia, cria um aleatório pra eu usar"
+        self.assertEqual(
+            resolve_response_depth(elliptical_question, context_text="ctx", history=history_turn_4),
+            "hands_on",
+        )
+        rewritten = build_retrieval_query(elliptical_question, history=history_turn_4, active_system_name="D&D 5e")
+        self.assertIn("D&D 5e", rewritten)
+        self.assertIn("personagem", rewritten)
+
+        chain_input = IgnisAIService._chain_input("ctx", elliptical_question, history_turn_4, user_name="Manuela")
+        self.assertEqual(chain_input["depth_directive"], DEPTH_DIRECTIVES["hands_on"])
+        self.assertIn("ENTREGA PRÁTICA COMPLETA", chain_input["depth_directive"])
+
+    def test_router_parses_depth_and_hands_on_enriches_character_retrieval_query(self):
+        parsed = parse_route_decision(
+            '{"intent":"rules","depth":"hands_on","system":"dnd5e","game_title":null,"search_query":"D&D 5e ficha nivel 1"}',
+            ["dnd5e"],
+        )
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed.depth, "hands_on")
+
+        service = bare_service()
+        service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf"])
+        service.game_index = GameTitleIndex([])
+        service.enable_web_search = False
+        rule_docs = [Document(page_content="Raças e Classes", metadata={"source": "DnD Livro do Jogador 5e.pdf", "page": 15})] * 3
+        history = [
+            ChatTurn(role="user", text="me ajuda a criar um personagem pra uma mesa de dnd"),
+            ChatTurn(role="ignis", text="Escolha raça e classe."),
+        ]
+        with patch.object(service, "_asearch_vector_store", new=AsyncMock(return_value=rule_docs)) as search:
+            docs, topic = asyncio.run(
+                service._aretrieve(
+                    "não tenho ideia, cria um aleatório pra eu usar",
+                    True,
+                    history,
+                    IgnisTopic(system="dnd5e", system_name="D&D 5e"),
+                    parsed,
+                )
+            )
+        self.assertEqual(docs, rule_docs)
+        self.assertEqual(topic.system, "dnd5e")
+        searched_query = search.call_args.args[0]
+        self.assertIn("criação de personagem", searched_query)
+        self.assertIn("raças classes antecedentes atributos equipamento inicial", searched_query)
+
 
