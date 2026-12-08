@@ -6,8 +6,10 @@ import re
 from typing import Any, Dict, Iterable, List, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
+import openai
 
 from models.schemas import ChatTurn, IgnisTopic
+from services.quota_tracker import estimate_tokens
 
 logger = logging.getLogger("ignis.query_router")
 
@@ -137,9 +139,17 @@ def parse_route_decision(raw: str, system_keys: Iterable[str]) -> Optional[Route
 
 
 class QueryRouter:
-    def __init__(self, llm: Any, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        llm: Any,
+        timeout_seconds: float,
+        quota_tracker: Optional[Any] = None,
+        model_label: str = "router",
+    ) -> None:
         self._llm = llm
         self._timeout_seconds = timeout_seconds
+        self._quota_tracker = quota_tracker
+        self._model_label = model_label
 
     async def aroute(
         self,
@@ -148,16 +158,38 @@ class QueryRouter:
         system_keys: List[str],
         topic: Optional[IgnisTopic] = None,
     ) -> Optional[RouteDecision]:
+        prompt_text = ROUTER_SYSTEM_PROMPT.format(systems=", ".join(system_keys))
+        human_text = f"Conversation:\n{format_router_history(history, topic)}\n\nUser message:\n{question}"
         messages = [
-            SystemMessage(content=ROUTER_SYSTEM_PROMPT.format(systems=", ".join(system_keys))),
-            HumanMessage(content=f"Conversation:\n{format_router_history(history, topic)}\n\nUser message:\n{question}"),
+            SystemMessage(content=prompt_text),
+            HumanMessage(content=human_text),
         ]
         try:
             response = await asyncio.wait_for(self._llm.ainvoke(messages), timeout=self._timeout_seconds)
+        except openai.RateLimitError as error:
+            if self._quota_tracker is not None:
+                reason, retry_after = self._quota_tracker.record_rate_limit(self._model_label, error)
+                usage = self._quota_tracker.describe_usage(self._model_label)
+                retry_txt = f" | retry-after: {retry_after}" if retry_after else ""
+                logger.warning(
+                    "Limite de tokens/cota esgotado no roteador NLU (%s%s | uso: %s | motivo: %s); seguindo com o motor semântico local.",
+                    self._model_label,
+                    retry_txt,
+                    usage,
+                    reason,
+                )
+            else:
+                logger.warning("Roteador NLU atingiu limite de cota (%s); seguindo com o motor semântico local: %s", self._model_label, error)
+            return None
         except Exception as error:
             logger.warning("Roteador de intenção indisponível; seguindo com o motor semântico local: %s", error)
             return None
         content = response.content if isinstance(response.content, str) else str(response.content)
+        if self._quota_tracker is not None:
+            self._quota_tracker.record_completion(
+                self._model_label,
+                estimate_tokens(prompt_text) + estimate_tokens(human_text) + estimate_tokens(content),
+            )
         decision = parse_route_decision(content, system_keys)
         if decision is None:
             logger.warning("Roteador de intenção devolveu uma resposta ilegível: %s", content[:200])

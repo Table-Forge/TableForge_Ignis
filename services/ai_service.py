@@ -24,6 +24,7 @@ from models.schemas import (
     ChatTurn,
     IgnisConfig,
     IgnisExpression,
+    IgnisModelFallbackEvent,
     SourceDocument,
     SpeechSegment,
     normalize_ignis_expression,
@@ -35,6 +36,7 @@ from services.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
 from services.external_search import breaker, fetch_external_docs
 from services.provider_catalog import PROVIDER_NAMES
 from services.game_index import MAX_PARTIAL_MATCHES, PARTIAL_STOP_WORDS, GameTitleIndex, boardgame_filter, load_source_records
+from services.quota_tracker import ModelQuotaTracker, estimate_tokens
 from services.version import IGNIS_VERSION, build_id
 from services.query_router import QueryRouter, RouteDecision
 from services.reranker import Reranker, build_reranker, cap_per_source
@@ -1419,11 +1421,20 @@ class IgnisAIService:
                 return candidate
         return self.llm_chain[-1]
 
+    @property
+    def _active_quota_tracker(self) -> ModelQuotaTracker:
+        tracker = getattr(self, "quota_tracker", None)
+        if tracker is None:
+            tracker = ModelQuotaTracker()
+            self.quota_tracker = tracker
+        return tracker
+
     def _init_query_router(self) -> Optional[QueryRouter]:
         if not env_flag("ENABLE_QUERY_ROUTER", True) or not self.llm_chain:
             return None
         candidate = self._router_candidate()
         timeout_seconds = float(os.getenv("ROUTER_TIMEOUT_SECONDS", "4"))
+        tracker = self._active_quota_tracker
         llm = ChatOpenAI(
             model=candidate.entry.model,
             temperature=0,
@@ -1433,9 +1444,10 @@ class IgnisAIService:
             max_retries=0,
             max_tokens=int(os.getenv("ROUTER_MAX_TOKENS", "200")),
             model_kwargs={"response_format": {"type": "json_object"}},
+            http_async_client=tracker.build_httpx_client(candidate.label, timeout_seconds),
         )
         logger.info("Roteador de intenção do Ignis: %s", candidate.label)
-        return QueryRouter(llm, timeout_seconds=timeout_seconds)
+        return QueryRouter(llm, timeout_seconds=timeout_seconds, quota_tracker=tracker, model_label=candidate.label)
 
     def _init_vector_store(self) -> None:
         try:
@@ -1456,7 +1468,10 @@ class IgnisAIService:
             temperature = float(os.getenv("GEMINI_TEMPERATURE") or os.getenv("OPENAI_TEMPERATURE", "0.2"))
         return temperature
 
-    def _build_chat_model(self, model_name: str, api_key: str, base_url: str) -> ChatOpenAI:
+    def _build_chat_model(self, model_name: str, api_key: str, base_url: str, label: Optional[str] = None) -> ChatOpenAI:
+        extra_kwargs: dict = {}
+        if label:
+            extra_kwargs["http_async_client"] = self._active_quota_tracker.build_httpx_client(label, self.llm_timeout_seconds)
         return ChatOpenAI(
             model=model_name,
             temperature=self._resolved_temperature(),
@@ -1465,6 +1480,7 @@ class IgnisAIService:
             timeout=self.llm_timeout_seconds,
             max_retries=self.llm_max_retries,
             max_tokens=self.llm_max_tokens,
+            **extra_kwargs,
         )
 
     def _candidates_from_providers(self) -> List[LlmCandidate]:
@@ -1476,12 +1492,15 @@ class IgnisAIService:
                 continue
             spec = LLM_PROVIDERS[entry.provider]
             base_url = os.getenv(spec.base_url_env) or spec.default_base_url
-            candidates.append(LlmCandidate(entry, self._build_chat_model(entry.model, provider["api_key"], base_url)))
+            candidates.append(LlmCandidate(entry, self._build_chat_model(entry.model, provider["api_key"], base_url, label=entry.label)))
             fallback_model = provider.get("fallback_model")
             if fallback_model and fallback_model != entry.model:
                 fallback_entry = LlmChainEntry(entry.provider, fallback_model)
                 candidates.append(
-                    LlmCandidate(fallback_entry, self._build_chat_model(fallback_model, provider["api_key"], base_url))
+                    LlmCandidate(
+                        fallback_entry,
+                        self._build_chat_model(fallback_model, provider["api_key"], base_url, label=fallback_entry.label),
+                    )
                 )
         return candidates
 
@@ -1494,13 +1513,15 @@ class IgnisAIService:
                 logger.warning("LLM_CHAIN: %s ignorado porque %s não está definida.", entry.label, provider.key_env)
                 continue
             model_name = self.model if index == 0 else entry.model
+            effective_entry = LlmChainEntry(entry.provider, model_name)
             base_url = os.getenv(provider.base_url_env) or provider.default_base_url
             candidates.append(
-                LlmCandidate(LlmChainEntry(entry.provider, model_name), self._build_chat_model(model_name, api_key, base_url))
+                LlmCandidate(effective_entry, self._build_chat_model(model_name, api_key, base_url, label=effective_entry.label))
             )
         if not candidates and primary_api_key():
             llm = self._init_llm()
-            candidates.append(LlmCandidate(LlmChainEntry(legacy_provider_name(primary_api_key()), llm.model_name), llm))
+            legacy_entry = LlmChainEntry(legacy_provider_name(primary_api_key()), llm.model_name)
+            candidates.append(LlmCandidate(legacy_entry, llm))
         if not candidates:
             logger.warning("Nenhum provedor de IA configurado: cadastre a cadeia de modelos no Painel.")
             return []
@@ -2103,17 +2124,65 @@ class IgnisAIService:
     def _next_candidate(self, index: int) -> Optional[LlmCandidate]:
         return self.llm_chain[index + 1] if index + 1 < len(self.llm_chain) else None
 
-    def _log_rate_limited(self, candidate: LlmCandidate, error: BaseException, index: int) -> None:
+    def _log_rate_limited(
+        self,
+        candidate: LlmCandidate,
+        error: BaseException,
+        index: int,
+        events_out: Optional[List[IgnisModelFallbackEvent]] = None,
+    ) -> IgnisModelFallbackEvent:
+        tracker = self._active_quota_tracker
+        reason, retry_after = tracker.record_rate_limit(candidate.label, error)
         next_candidate = self._next_candidate(index)
-        if next_candidate is None:
-            logger.warning("%s recusou por limite de uso e não há mais modelos na cadeia: %s", candidate.label, error)
-        else:
-            logger.warning("%s recusou por limite de uso; tentando %s: %s", candidate.label, next_candidate.label, error)
+        event = tracker.build_fallback_event(
+            exhausted_label=candidate.label,
+            exhausted_index=index,
+            next_label=next_candidate.label if next_candidate is not None else None,
+            total_chain=len(self.llm_chain),
+            reason=reason,
+            retry_after=retry_after,
+        )
+        logger.warning("%s", event.summary)
+        if events_out is not None:
+            events_out.append(event)
+        return event
+
+    def _finalize_candidate_completion(
+        self,
+        candidate: LlmCandidate,
+        index: int,
+        input_tokens: int,
+        output_text: str,
+        events_out: Optional[List[IgnisModelFallbackEvent]],
+    ) -> None:
+        tracker = self._active_quota_tracker
+        tracker.record_completion(candidate.label, input_tokens + estimate_tokens(output_text))
+        if events_out:
+            refreshed = tracker.refresh_event_after_activation(
+                events_out[-1],
+                activated_label=candidate.label,
+                activated_index=index,
+                total_chain=len(self.llm_chain),
+            )
+            events_out[-1] = refreshed
+            logger.info(
+                "Contingência %s (%d/%d) assumiu a geração com sucesso | %s",
+                candidate.label,
+                index + 1,
+                len(self.llm_chain),
+                refreshed.activated_quota,
+            )
 
     @staticmethod
-    def _generation_error(error: BaseException) -> RuntimeError:
+    def _generation_error(
+        error: BaseException,
+        fallback_events: Optional[List[IgnisModelFallbackEvent]] = None,
+    ) -> RuntimeError:
         logger.error("Erro durante a geração com LLM no LangChain: %s", error, exc_info=error)
-        return RuntimeError(f"Erro no processamento da IA: {error}")
+        wrapped = RuntimeError(f"Erro no processamento da IA: {error}")
+        if fallback_events:
+            setattr(wrapped, "fallback_events", list(fallback_events))
+        return wrapped
 
     @staticmethod
     def _chain_input(context_text: str, question: str, history: Optional[List[ChatTurn]], user_name: Optional[str] = None) -> dict:
@@ -2124,22 +2193,39 @@ class IgnisAIService:
             "traveler": format_traveler(user_name),
         }
 
-    async def _agenerate(self, context_text: str, question: str, history: Optional[List[ChatTurn]], user_name: Optional[str] = None) -> str:
+    async def _agenerate(
+        self,
+        context_text: str,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        user_name: Optional[str] = None,
+        fallback_events: Optional[List[IgnisModelFallbackEvent]] = None,
+    ) -> str:
         chain_input = self._chain_input(context_text, question, history, user_name)
+        approx_input_tokens = estimate_tokens(context_text) + estimate_tokens(question) + estimate_tokens(chain_input["history"])
+        recorded_events = fallback_events if fallback_events is not None else []
         quota_error: Optional[openai.RateLimitError] = None
         for index, candidate in enumerate(self.llm_chain):
             try:
-                return await self._rag_chain(candidate.llm).ainvoke(chain_input)
+                answer = await self._rag_chain(candidate.llm).ainvoke(chain_input)
+                self._finalize_candidate_completion(candidate, index, approx_input_tokens, answer, recorded_events)
+                return answer
             except openai.RateLimitError as error:
                 quota_error = quota_error or error
-                self._log_rate_limited(candidate, error, index)
+                self._log_rate_limited(candidate, error, index, recorded_events)
             except Exception as error:
                 if quota_error is None:
                     raise self._generation_error(error) from error
                 logger.error("Contingência %s falhou: %s", candidate.label, error, exc_info=True)
-        raise self._generation_error(quota_error) from quota_error
+        raise self._generation_error(quota_error, recorded_events) from quota_error
 
-    def _build_response(self, raw_answer: str, source_docs: List[SourceDocument], topic: Optional[IgnisTopic] = None) -> AskIgnisResponse:
+    def _build_response(
+        self,
+        raw_answer: str,
+        source_docs: List[SourceDocument],
+        topic: Optional[IgnisTopic] = None,
+        fallback_events: Optional[List[IgnisModelFallbackEvent]] = None,
+    ) -> AskIgnisResponse:
         clean_answer, primary_expression, segments = self._parse_expression_segments(raw_answer)
         return AskIgnisResponse(
             answer=clean_answer,
@@ -2147,6 +2233,7 @@ class IgnisAIService:
             segments=segments,
             source_documents=source_docs,
             topic=topic or IgnisTopic(),
+            fallback_events=list(fallback_events or []),
         )
 
     def _version_response(self) -> AskIgnisResponse:
@@ -2264,9 +2351,10 @@ class IgnisAIService:
             return personalize_response(self._no_sources_response(question, history, topic), traveler)
 
         generation_started_at = time.perf_counter()
-        raw_answer = await self._agenerate(context_text, question, history, traveler)
+        fallback_events: List[IgnisModelFallbackEvent] = []
+        raw_answer = await self._agenerate(context_text, question, history, traveler, fallback_events=fallback_events)
         self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
-        return self._build_response(raw_answer, source_docs, resolved_topic)
+        return self._build_response(raw_answer, source_docs, resolved_topic, fallback_events=fallback_events)
 
     async def astream(
         self,
@@ -2307,7 +2395,9 @@ class IgnisAIService:
             return
 
         raw_chunks: List[str] = []
+        fallback_events: List[IgnisModelFallbackEvent] = []
         chain_input = self._chain_input(context_text, question, history, traveler)
+        approx_input_tokens = estimate_tokens(context_text) + estimate_tokens(question) + estimate_tokens(chain_input["history"])
         generation_started_at = time.perf_counter()
 
         async def capture_chunks() -> AsyncIterator[str]:
@@ -2317,23 +2407,30 @@ class IgnisAIService:
                     async for chunk in self._rag_chain(candidate.llm).astream(chain_input):
                         raw_chunks.append(chunk)
                         yield chunk
+                    self._finalize_candidate_completion(
+                        candidate,
+                        index,
+                        approx_input_tokens,
+                        "".join(raw_chunks),
+                        fallback_events,
+                    )
                     return
                 except openai.RateLimitError as error:
                     if raw_chunks:
                         raise
                     quota_error = quota_error or error
-                    self._log_rate_limited(candidate, error, index)
+                    self._log_rate_limited(candidate, error, index, fallback_events)
                 except Exception as error:
                     if raw_chunks or quota_error is None:
                         raise
                     logger.error("Contingência %s falhou no streaming: %s", candidate.label, error, exc_info=True)
-            raise quota_error
+            raise self._generation_error(quota_error, fallback_events) from quota_error
 
         async for event in iter_expression_deltas(capture_chunks()):
             yield event
 
         self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
-        yield "done", self._build_response("".join(raw_chunks), source_docs, resolved_topic).model_dump()
+        yield "done", self._build_response("".join(raw_chunks), source_docs, resolved_topic, fallback_events=fallback_events).model_dump()
 
 
 ForgeMasterAIService = IgnisAIService

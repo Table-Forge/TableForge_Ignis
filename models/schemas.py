@@ -148,6 +148,18 @@ class IgnisTopic(BaseModel):
     )
 
 
+class IgnisModelFallbackEvent(BaseModel):
+    exhausted_model: str = Field(..., description="Modelo cujo limite de tokens/requisições esgotou (`provedor:modelo`)")
+    activated_model: Optional[str] = Field(default=None, description="Próximo modelo acionado na cadeia (`provedor:modelo`), ou `null` quando a cadeia inteira esgotou")
+    chain_position: str = Field(..., description="Transição na cadeia configurada (ex.: `1/3 -> 2/3`)")
+    remaining_models_in_chain: int = Field(..., ge=0, description="Quantidade de modelos restantes na cadeia a partir do modelo esgotado")
+    exhausted_reason: str = Field(..., description="Motivo reportado pelo provedor no erro 429")
+    retry_after: Optional[str] = Field(default=None, description="Tempo de espera para renovação reportado pelo provedor, quando disponível")
+    exhausted_usage: str = Field(..., description="Consumo registrado na instância para o modelo que esgotou")
+    activated_quota: Optional[str] = Field(default=None, description="Disponibilidade/saldo de tokens e requisições do modelo que assumiu")
+    summary: str = Field(..., description="Resumo legível completo da transição de modelo")
+
+
 class AskIgnisRequest(BaseModel):
     question: str = Field(
         ...,
@@ -245,6 +257,10 @@ class AskIgnisResponse(BaseModel):
     topic: IgnisTopic = Field(
         default_factory=IgnisTopic,
         description="Sistema ou jogo em foco após esta resposta; o cliente deve reenviá-lo em `topic` na próxima pergunta",
+    )
+    fallback_events: List[IgnisModelFallbackEvent] = Field(
+        default_factory=list,
+        description="Eventos de troca de modelo na cadeia quando um provedor atinge limite de tokens/cota (429)",
     )
 
 

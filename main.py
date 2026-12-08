@@ -397,6 +397,11 @@ def admit_ask_request(payload: AskIgnisRequest, http_request: Request, route: st
     return user_identifier, client_source
 
 
+def extract_fallback_events_payload(exc: BaseException) -> List[dict]:
+    events = getattr(exc, "fallback_events", None) or getattr(exc.__cause__, "fallback_events", None)
+    if not events:
+        return []
+    return [item.model_dump() if hasattr(item, "model_dump") else item for item in events]
 def is_provider_rate_limit(exc: BaseException) -> bool:
     return isinstance(exc, openai.RateLimitError) or isinstance(exc.__cause__, openai.RateLimitError)
 
@@ -477,7 +482,12 @@ async def ask_ignis(payload: AskIgnisRequest, http_request: Request) -> AskIgnis
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except Exception as exc:
         if is_provider_rate_limit(exc):
+            fallback_payload = extract_fallback_events_payload(exc)
             logger.warning("Provedor de IA recusou a consulta por limite de uso: %s", exc)
+            if fallback_payload:
+                body = build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, QUOTA_EXHAUSTED_MESSAGE, "ServiceUnavailable")
+                body["fallback_events"] = fallback_payload
+                return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=body)
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=QUOTA_EXHAUSTED_MESSAGE) from exc
         logger.error("Falha ao processar requisição no Ignis: %s", exc, exc_info=True)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=FAILURE_MESSAGE) from exc
@@ -532,8 +542,12 @@ async def ask_ignis_stream(payload: AskIgnisRequest, http_request: Request) -> S
             yield format_sse("error", build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)))
         except Exception as exc:
             if is_provider_rate_limit(exc):
+                fallback_payload = extract_fallback_events_payload(exc)
                 logger.warning("Provedor de IA recusou o streaming por limite de uso: %s", exc)
-                yield format_sse("error", build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, QUOTA_EXHAUSTED_MESSAGE))
+                err_body = build_error_payload(status.HTTP_503_SERVICE_UNAVAILABLE, QUOTA_EXHAUSTED_MESSAGE)
+                if fallback_payload:
+                    err_body["fallback_events"] = fallback_payload
+                yield format_sse("error", err_body)
                 return
             logger.error("Falha no streaming do Ignis: %s", exc, exc_info=True)
             yield format_sse("error", build_error_payload(status.HTTP_500_INTERNAL_SERVER_ERROR, FAILURE_MESSAGE))

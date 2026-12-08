@@ -1091,3 +1091,84 @@ class HybridSemanticNlpTests(unittest.TestCase):
         _, resolved_game, _ = service._resolve_active_topic("ele chama betrayal of a second era", history, stale_topic)
         self.assertEqual(resolved_game, "The Elder Scrolls: Betrayal of the Second Era")
 
+
+class QuotaFallbackLoggingTests(unittest.TestCase):
+    def test_tracks_provider_headers_instance_usage_and_emits_fallback_events_in_aquery_and_exhaustion(self):
+        from models.schemas import IgnisModelFallbackEvent
+
+        gemini_429 = openai.RateLimitError(
+            "Quota exceeded for metric: RequestsPerDay. Please retry in 42s",
+            response=httpx.Response(
+                429,
+                headers={"retry-after": "42"},
+                request=httpx.Request("POST", "https://example"),
+            ),
+            body=None,
+        )
+
+        service = bare_service()
+        service.system_catalog = SystemCatalog([])
+        service.game_index = GameTitleIndex([])
+        service.prompt = ChatPromptTemplate.from_template("{question}")
+        service.output_parser = StrOutputParser()
+
+        def fail_gemini(_):
+            raise gemini_429
+
+        def answer_groq(_):
+            service._active_quota_tracker.update_from_headers(
+                "groq:llama-3.3-70b-versatile",
+                {
+                    "x-ratelimit-remaining-tokens": "11420",
+                    "x-ratelimit-limit-tokens": "12000",
+                    "x-ratelimit-reset-tokens": "8s",
+                    "x-ratelimit-remaining-requests": "997",
+                    "x-ratelimit-limit-requests": "1000",
+                    "x-ratelimit-reset-requests": "2h10m",
+                },
+            )
+            return "[confident] Resposta pela Groq"
+
+        service.llm_chain = [
+            LlmCandidate(LlmChainEntry("gemini", "gemini-3.8-flash"), RunnableLambda(fail_gemini)),
+            LlmCandidate(LlmChainEntry("groq", "llama-3.3-70b-versatile"), RunnableLambda(answer_groq)),
+            LlmCandidate(LlmChainEntry("groq", "llama-3.1-8b-instant"), RunnableLambda(lambda _: "[wink] Reserva")),
+        ]
+        service.llm = service.llm_chain[0].llm
+
+        async def fake_context(*args, **kwargs):
+            return "contexto de regras", [], IgnisTopic()
+
+        service._abuild_context = fake_context
+        service._apre_route_and_intercept = AsyncMock(return_value=(None, None, True))
+
+        reply = asyncio.run(service.aquery("Como funciona iniciativa no D&D?"))
+        self.assertEqual(reply.answer, "Resposta pela Groq")
+        self.assertEqual(len(reply.fallback_events), 1)
+        event: IgnisModelFallbackEvent = reply.fallback_events[0]
+        self.assertEqual(event.exhausted_model, "gemini:gemini-3.8-flash")
+        self.assertEqual(event.activated_model, "groq:llama-3.3-70b-versatile")
+        self.assertEqual(event.chain_position, "1/3 -> 2/3")
+        self.assertEqual(event.remaining_models_in_chain, 2)
+        self.assertEqual(event.retry_after, "42")
+        self.assertIn("11420/12000 tokens", event.activated_quota)
+        self.assertIn("997/1000 req", event.activated_quota)
+        self.assertIn("gemini:gemini-3.8-flash", event.summary)
+        self.assertIn("groq:llama-3.3-70b-versatile", event.summary)
+
+        exhausted_service = bare_service()
+        exhausted_service.prompt = ChatPromptTemplate.from_template("{question}")
+        exhausted_service.output_parser = StrOutputParser()
+        exhausted_service.llm_chain = [
+            LlmCandidate(LlmChainEntry("gemini", "gemini-3.8-flash"), RunnableLambda(fail_gemini)),
+            LlmCandidate(LlmChainEntry("groq", "llama-3.1-8b-instant"), RunnableLambda(fail_gemini)),
+        ]
+        exhausted_service.llm = exhausted_service.llm_chain[0].llm
+        with self.assertRaises(RuntimeError) as raised:
+            asyncio.run(exhausted_service._agenerate("ctx", "Oi", None))
+        attached = getattr(raised.exception, "fallback_events", [])
+        self.assertEqual(len(attached), 2)
+        self.assertIsNone(attached[-1].activated_model)
+        self.assertEqual(attached[-1].remaining_models_in_chain, 0)
+        self.assertIn("0 restantes de 2", attached[-1].summary)
+
