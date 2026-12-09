@@ -8,7 +8,7 @@ import httpx
 import re
 from langchain_core.documents import Document
 
-from services.bgg_search import search_bgg
+from app.clients.bgg_search import search_bgg
 
 logger = logging.getLogger("ignis.external_search")
 

@@ -8,7 +8,7 @@ import sqlite3
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 import unicodedata
 
-from services.semantic_nlp import (
+from app.services.semantic_nlp import (
     char_ngrams,
     normalize_colloquial_pt,
     phonetic_key,

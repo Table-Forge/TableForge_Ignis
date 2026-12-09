@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from services.chroma_sync import sync_chroma_from_bucket
+from app.clients.chroma_sync import sync_chroma_from_bucket
 
 
 class BucketSyncClient:

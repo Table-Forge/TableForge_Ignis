@@ -2,8 +2,8 @@ import json
 from pathlib import Path
 import unittest
 
-from models.schemas import ChatTurn, IgnisTopic
-from services.ai_service import (
+from app.schemas import ChatTurn, IgnisTopic
+from app.services.ai_service import (
     AMBIGUOUS_OPENER,
     BOARDGAME_OPENER,
     CHARACTER_CREATION_OPENER,
@@ -15,8 +15,8 @@ from services.ai_service import (
     build_retrieval_query,
     is_reply_to_ignis_question,
 )
-from services.game_index import GameTitleIndex, SourceRecord
-from services.system_catalog import SystemCatalog
+from app.repositories.game_index import GameTitleIndex, SourceRecord
+from app.repositories.system_catalog import SystemCatalog
 
 FIXTURE = Path(__file__).parent / "fixtures" / "routing_eval.json"
 

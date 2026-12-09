@@ -7,8 +7,8 @@ from typing import Dict, List, Optional, Tuple
 import unicodedata
 import urllib.request
 
-from models.schemas import AskIgnisResponse, IgnisExpression, SpeechSegment
-from services.semantic_nlp import normalize_colloquial_pt, phonetic_key, string_similarity
+from app.schemas import AskIgnisResponse, IgnisExpression, SpeechSegment
+from app.services.semantic_nlp import normalize_colloquial_pt, phonetic_key, string_similarity
 
 FIVETOOLS_NAMES_URLS = (
     "https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/names.json",

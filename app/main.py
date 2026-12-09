@@ -12,7 +12,7 @@ from app.core.dependencies import AppContainer, build_container, shutdown_contai
 from app.core.exceptions import register_exception_handlers
 from app.core.middleware import ScannerBlockMiddleware
 from app.routers import admin, chat, health, ingestion
-from services.version import IGNIS_VERSION
+from app.services.version import IGNIS_VERSION
 
 load_dotenv(override=True)
 

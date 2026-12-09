@@ -16,7 +16,7 @@ from app.services.chat_service import ChatService
 from app.services.config_service import ConfigService
 from app.services.health_service import HealthService
 from app.services.ingestion_service import IngestionService
-from services.ai_service import get_ai_service, peek_ai_service
+from app.services.ai_service import get_ai_service, peek_ai_service
 
 logger = logging.getLogger("ignis.dependencies")
 

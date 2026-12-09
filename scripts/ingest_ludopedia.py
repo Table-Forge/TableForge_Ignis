@@ -20,7 +20,7 @@ from scripts.ingestao import (
     format_progress_bar,
     get_folder_size_mb,
 )
-from services.embeddings import build_embeddings
+from app.clients.embeddings import build_embeddings
 
 load_dotenv(override=True)
 

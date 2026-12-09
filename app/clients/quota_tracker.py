@@ -7,7 +7,7 @@ from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Tuple
 
 import httpx
 
-from models.schemas import IgnisModelFallbackEvent
+from app.schemas import IgnisModelFallbackEvent
 
 RETRY_DELAY_REGEX = re.compile(r"(?:retry(?:\s+in|Delay['\"]?\s*[:=]\s*['\"]?)|aguarde\s+)(\d+(?:\.\d+)?s?)", re.IGNORECASE)
 QUOTA_METRIC_REGEX = re.compile(

@@ -3,7 +3,7 @@ import asyncio
 from app.core.exceptions import InvalidDocumentError
 from app.repositories.protocols import ConfigRepositoryProtocol
 from app.schemas.config import IgnisConfig, IgnisProviderCatalog
-from services.provider_catalog import PROVIDER_CATALOG
+from app.services.provider_catalog import PROVIDER_CATALOG
 
 
 class ConfigService:

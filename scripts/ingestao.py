@@ -23,7 +23,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from services.embeddings import build_embeddings, resolve_embeddings_provider
+from app.clients.embeddings import build_embeddings, resolve_embeddings_provider
 
 load_dotenv(override=True)
 

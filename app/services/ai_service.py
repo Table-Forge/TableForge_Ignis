@@ -18,7 +18,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, HumanMessagePromptTemplate
 from langchain_openai import ChatOpenAI
 
-from models.schemas import (
+from app.schemas import (
     EXPRESSION_ALIASES,
     AskIgnisResponse,
     ChatTurn,
@@ -31,25 +31,25 @@ from models.schemas import (
     IgnisProviderEntry,
     IgnisTopic,
 )
-from services.config_store import ConfigStore
-from services.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
-from services.external_search import breaker, fetch_external_docs
-from services.provider_catalog import PROVIDER_NAMES
-from services.game_index import MAX_PARTIAL_MATCHES, PARTIAL_STOP_WORDS, GameTitleIndex, boardgame_filter, load_source_records
-from services.quota_tracker import ModelQuotaTracker, estimate_tokens
-from services.version import IGNIS_VERSION, build_id
-from services.query_router import QueryRouter, RouteDecision
-from services.reranker import Reranker, build_reranker, cap_per_source
-from services.secret_box import SecretBox
-from services.semantic_nlp import (
+from app.repositories.config_store import ConfigStore
+from app.clients.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
+from app.clients.external_search import breaker, fetch_external_docs
+from app.services.provider_catalog import PROVIDER_NAMES
+from app.repositories.game_index import MAX_PARTIAL_MATCHES, PARTIAL_STOP_WORDS, GameTitleIndex, boardgame_filter, load_source_records
+from app.clients.quota_tracker import ModelQuotaTracker, estimate_tokens
+from app.services.version import IGNIS_VERSION, build_id
+from app.services.query_router import QueryRouter, RouteDecision
+from app.services.reranker import Reranker, build_reranker, cap_per_source
+from app.repositories.secret_box import SecretBox
+from app.services.semantic_nlp import (
     DEFAULT_SEMANTIC_CLASSIFIER,
     SemanticClassifier,
     has_substantive_domain_cue,
     normalize_colloquial_pt,
     string_similarity,
 )
-from services.system_catalog import SYSTEM_DISPLAY_NAMES, SystemCatalog
-from services.tabletop_tools import (
+from app.repositories.system_catalog import SYSTEM_DISPLAY_NAMES, SystemCatalog
+from app.services.tabletop_tools import (
     DICE_ROLL_OPENER,
     DiceRollSpec,
     build_coin_flip_response,

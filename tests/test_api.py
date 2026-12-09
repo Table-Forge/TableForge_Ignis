@@ -21,8 +21,8 @@ from app.repositories.chroma_repository import ChromaVectorRepository
 from app.schemas.chat import AskIgnisResponse, SpeechSegment
 from app.services.chat_service import ChatService
 from app.services.health_service import HealthService
-from services.ai_service import NO_PROVIDER_MESSAGE, NoProviderConfiguredError
-from services.version import IGNIS_VERSION
+from app.services.ai_service import NO_PROVIDER_MESSAGE, NoProviderConfiguredError
+from app.services.version import IGNIS_VERSION
 
 CANNED = "[focused-on-paper] Consultando o compêndio.\n\n[confident] A regra vale.\n\n[wink] Boa sorte!"
 

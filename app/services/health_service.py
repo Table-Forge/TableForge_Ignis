@@ -4,7 +4,7 @@ from typing import Callable
 
 from app.clients.protocols import AssistantEngineProtocol
 from app.schemas.health import HealthResponse
-from services.version import IGNIS_VERSION, build_id
+from app.services.version import IGNIS_VERSION, build_id
 
 
 class HealthService:

@@ -22,7 +22,7 @@ except Exception:
     sys.modules["google.api_core"] = api_core
     sys.modules["google.api_core.exceptions"] = exceptions
 
-from services.config_store import ConfigStore
+from app.repositories.config_store import ConfigStore
 
 
 class FakeBlob:

@@ -8,8 +8,8 @@ from typing import Any, Dict, Iterable, List, Optional
 from langchain_core.messages import HumanMessage, SystemMessage
 import openai
 
-from models.schemas import ChatTurn, IgnisTopic
-from services.quota_tracker import estimate_tokens
+from app.schemas import ChatTurn, IgnisTopic
+from app.clients.quota_tracker import estimate_tokens
 
 logger = logging.getLogger("ignis.query_router")
 

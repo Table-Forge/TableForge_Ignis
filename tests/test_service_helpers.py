@@ -11,8 +11,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
 
-from models.schemas import ChatTurn, IgnisConfig, IgnisProviderEntry, IgnisTopic
-from services.ai_service import (
+from app.schemas import ChatTurn, IgnisConfig, IgnisProviderEntry, IgnisTopic
+from app.services.ai_service import (
     CASUAL_CONTEXT,
     DEPTH_DIRECTIVES,
     DiceRollSpec,
@@ -46,13 +46,13 @@ from services.ai_service import (
     normalize_personality_prompt,
     parse_llm_chain,
 )
-from services.external_search import _prepare_open5e_query
-from services.game_index import GameTitleIndex, SourceRecord, boardgame_filter
-from services.query_router import RouteDecision, parse_route_decision
-from services.reranker import cap_per_source
-from services.secret_box import ENCRYPTED_PREFIX, SecretBox
-from services.system_catalog import SystemCatalog
-from services.version import IGNIS_VERSION
+from app.clients.external_search import _prepare_open5e_query
+from app.repositories.game_index import GameTitleIndex, SourceRecord, boardgame_filter
+from app.services.query_router import RouteDecision, parse_route_decision
+from app.services.reranker import cap_per_source
+from app.repositories.secret_box import ENCRYPTED_PREFIX, SecretBox
+from app.repositories.system_catalog import SystemCatalog
+from app.services.version import IGNIS_VERSION
 
 
 def bare_service() -> IgnisAIService:
@@ -136,7 +136,7 @@ class ExternalSearchTests(unittest.TestCase):
         fallback_docs = [Document(page_content="x", metadata={"source": f"doc_{i}.pdf"}) for i in range(5)]
         web_doc = Document(page_content="[Fonte Web RPG: Tormenta | URL: https://exemplo.com]\nRegras", metadata={"source": "https://exemplo.com"})
         with patch.object(service, "_asearch_vector_store", new=AsyncMock(return_value=fallback_docs)), patch(
-            "services.ai_service.fetch_external_docs",
+            "app.services.ai_service.fetch_external_docs",
             new=AsyncMock(return_value=[web_doc]),
         ) as ext_mock:
             docs, topic = asyncio.run(service._aretrieve("Como funciona a magia em Tormenta 20?", False, None))
@@ -225,7 +225,7 @@ class FakeRouterLlm:
 
 class QueryRouterRuntimeTests(unittest.TestCase):
     def test_router_returns_decision_and_degrades_to_none_on_failure_or_timeout(self):
-        from services.query_router import QueryRouter
+        from app.services.query_router import QueryRouter
 
         good = QueryRouter(FakeRouterLlm('{"intent":"rules","system":"cthulhu","game_title":null,"search_query":"Call of Cthulhu ficha"}'), timeout_seconds=1)
         self.assertEqual(asyncio.run(good.aroute("cuthulu ficha", None, ["cthulhu"])), RouteDecision("rules", "cthulhu", None, "Call of Cthulhu ficha"))
@@ -855,7 +855,7 @@ class DiceRollTests(unittest.TestCase):
                 self.assertTrue(res.answer.startswith(expected_prefix), natural_prompt)
 
     def test_apply_5etools_names_payload_merges_official_tables(self):
-        from services.tabletop_tools import RACE_NAME_POOLS, apply_5etools_names_payload
+        from app.services.tabletop_tools import RACE_NAME_POOLS, apply_5etools_names_payload
 
         sample_payload = {
             "name": [
@@ -877,7 +877,7 @@ class DiceRollTests(unittest.TestCase):
 
 class BggSearchTests(unittest.TestCase):
     def test_parses_bgg_search_and_thing_xml_with_stats_and_aliases(self):
-        from services.bgg_search import (
+        from app.clients.bgg_search import (
             format_bgg_item_document,
             parse_bgg_forum_threads_xml,
             parse_bgg_forumlist_xml,
@@ -974,7 +974,7 @@ class BggSearchTests(unittest.TestCase):
 
 class HybridSemanticNlpTests(unittest.TestCase):
     def test_semantic_classifier_fuses_dense_embeddings_and_ngram_vectors(self):
-        from services.semantic_nlp import SemanticClassifier, build_hashed_ngram_vector, normalize_colloquial_pt
+        from app.services.semantic_nlp import SemanticClassifier, build_hashed_ngram_vector, normalize_colloquial_pt
 
         class DeterministicEmbeddings:
             def embed_query(self, text: str):
@@ -1021,7 +1021,7 @@ class HybridSemanticNlpTests(unittest.TestCase):
             self.assertTrue(coin.answer.startswith("Resultado da moeda: "))
 
     def test_nlu_router_decision_takes_priority_in_aquery_for_tools_and_systems(self):
-        from services.query_router import QueryRouter
+        from app.services.query_router import QueryRouter
 
         service = bare_service()
         service.system_catalog = SystemCatalog(["DnD Livro do Jogador 5e.pdf"])
@@ -1099,7 +1099,7 @@ class HybridSemanticNlpTests(unittest.TestCase):
 
 class QuotaFallbackLoggingTests(unittest.TestCase):
     def test_tracks_provider_headers_instance_usage_and_emits_fallback_events_in_aquery_and_exhaustion(self):
-        from models.schemas import IgnisModelFallbackEvent
+        from app.schemas import IgnisModelFallbackEvent
 
         gemini_429 = openai.RateLimitError(
             "Quota exceeded for metric: RequestsPerDay. Please retry in 42s",

@@ -14,7 +14,7 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 
-from services.embeddings import LOCAL_EMBEDDING_MODEL, passage_prompt_for  # noqa: E402
+from app.clients.embeddings import LOCAL_EMBEDDING_MODEL, passage_prompt_for  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ignis.reindex")

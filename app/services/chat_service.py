@@ -14,7 +14,7 @@ from app.core.exceptions import (
     build_error_payload,
 )
 from app.schemas.chat import AskIgnisRequest, AskIgnisResponse
-from services.ai_service import NoProviderConfiguredError as LegacyNoProviderConfiguredError
+from app.services.ai_service import NoProviderConfiguredError as LegacyNoProviderConfiguredError
 
 logger = logging.getLogger("ignis.chat_service")
 

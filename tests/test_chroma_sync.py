@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from services.chroma_sync import copy_file, resolve_bucket_source, sync_chroma_from_bucket
+from app.clients.chroma_sync import copy_file, resolve_bucket_source, sync_chroma_from_bucket
 
 
 class ChromaSyncTests(unittest.TestCase):
