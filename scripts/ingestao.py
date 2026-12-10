@@ -940,6 +940,7 @@ def run_ingestion(
     batch_size: int = 500,
     reset: bool = False,
     only_web: bool = False,
+    reprocess: Optional[List[str]] = None,
 ) -> None:
     print("=" * 70)
     print("🔥 TableForge - Ingestão de Conhecimento para o Ignis")
@@ -1027,15 +1028,24 @@ def run_ingestion(
             indexed_pages = indexed_page_counts.get(pdf_path.name, 0)
             total_pdf_pages = get_pdf_total_pages(pdf_path)
 
+            reprocess_targets = {Path(name).name for name in (reprocess or [])}
+
             if indexed_pages > 0:
                 is_incomplete_scan = (
                     total_pdf_pages is not None
                     and total_pdf_pages > 10
                     and (indexed_pages / total_pdf_pages) < 0.20
                 )
-                if not is_incomplete_scan:
+                if pdf_path.name in reprocess_targets:
+                    print(f"{prefix} 🔄 Reprocessando (--reprocess): {pdf_path.name}")
+                    try:
+                        vector_store._collection.delete(where={"source": pdf_path.name})
+                    except Exception:
+                        pass
+                elif not is_incomplete_scan:
                     pages_label = f"{indexed_pages}/{total_pdf_pages}" if total_pdf_pages else str(indexed_pages)
                     print(f"{prefix} ⏭️ Pulando (já indexado: {pages_label} págs): {pdf_path.name}")
+                    pdf_path.unlink(missing_ok=True)
                     skipped_count += 1
                     continue
                 else:
@@ -1080,6 +1090,7 @@ def run_ingestion(
 
                 total_new_chunks += total_book_chunks
                 processed_books += 1
+                pdf_path.unlink(missing_ok=True)
             except Exception as error:
                 failed_books.append(pdf_path.name)
                 print(f"\n❌ Erro ao ler {pdf_path.name}: {error}", file=sys.stderr)
@@ -1374,6 +1385,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Envia toda a pasta chroma_db local diretamente para o Firebase Storage (tableforgeprod)",
     )
+    parser.add_argument(
+        "--reprocess",
+        nargs="+",
+        default=None,
+        help="Nome(s) do(s) arquivo(s) PDF para reprocessar, substituindo a fonte existente no banco",
+    )
     args = parser.parse_args()
 
     base_dir = Path(__file__).resolve().parent.parent
@@ -1392,4 +1409,5 @@ if __name__ == "__main__":
             collection_name=collection,
             reset=args.reset,
             only_web=args.only_web,
+            reprocess=args.reprocess,
         )
