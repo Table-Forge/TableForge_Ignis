@@ -13,6 +13,7 @@ from app.services.ingestion_service import IngestionService
 class FakeVectorRepository:
     def __init__(self) -> None:
         self.collections: dict[str, list[str]] = {"tableforge_rules": ["chunk-a"]}
+        self.metadatas: dict[str, list[dict[str, str | int | float | bool]]] = {}
 
     def is_connected(self) -> bool:
         return True
@@ -32,13 +33,16 @@ class FakeVectorRepository:
     ) -> int:
         bucket = self.collections.setdefault(collection_name, [])
         bucket.extend(texts)
+        meta_bucket = self.metadatas.setdefault(collection_name, [])
+        meta_bucket.extend(metadatas)
         return len(texts)
 
 
 class IngestionServiceTests(unittest.TestCase):
     def test_ingest_text_chunks_and_upserts(self) -> None:
         repo = FakeVectorRepository()
-        service = IngestionService(vector_repository=repo)
+        called = []
+        service = IngestionService(vector_repository=repo, on_ingested=lambda: called.append(True))
         result = service.ingest_text(
             IngestTextRequest(
                 source="PHB 2014",
@@ -46,8 +50,12 @@ class IngestionServiceTests(unittest.TestCase):
                 system="dnd5e",
             )
         )
-        self.assertEqual(result.chunks_indexed, 2)
-        self.assertEqual(len(repo.collections["tableforge_rules"]), 3)
+        self.assertGreater(result.chunks_indexed, 2)
+        self.assertEqual(len(repo.collections["tableforge_rules"]), 1 + result.chunks_indexed)
+        metas = repo.metadatas["tableforge_rules"]
+        self.assertTrue(all("parent_id" in meta and "parent_text" in meta for meta in metas))
+        self.assertEqual(len({meta["parent_id"] for meta in metas}), 1)
+        self.assertEqual(called, [True])
 
     def test_ingestion_router_lists_and_ingests(self) -> None:
         repo = FakeVectorRepository()

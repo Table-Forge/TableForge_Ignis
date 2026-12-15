@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -36,10 +37,25 @@ from app.clients.embeddings import LOCAL_EMBEDDING_MODEL, build_embeddings
 from app.clients.external_search import breaker, fetch_external_docs
 from app.services.provider_catalog import PROVIDER_NAMES
 from app.repositories.game_index import MAX_PARTIAL_MATCHES, PARTIAL_STOP_WORDS, GameTitleIndex, boardgame_filter, load_source_records
+from app.repositories.hybrid_search import ChromaLexicalSearcher, reciprocal_rank_fusion
 from app.clients.quota_tracker import ModelQuotaTracker, estimate_tokens
+from app.services.chunking import ParentDocumentResolver
+from app.services.response_cache import (
+    CachedEmbeddings,
+    ScopedResponseCache,
+    build_cache_scope_key,
+    compute_config_version,
+)
 from app.services.version import IGNIS_VERSION, build_id
 from app.services.query_router import QueryRouter, RouteDecision
-from app.services.reranker import Reranker, build_reranker, cap_per_source
+from app.services.reranker import (
+    Reranker,
+    build_reranker,
+    cap_per_source,
+    compress_platform_guide,
+    enforce_context_token_budget,
+    lightweight_rerank,
+)
 from app.repositories.secret_box import SecretBox
 from app.services.semantic_nlp import (
     DEFAULT_SEMANTIC_CLASSIFIER,
@@ -1268,13 +1284,41 @@ ROUTER_CHEAP_MODEL_PATTERN = re.compile(r"lite|8b|instant|mini|nano", re.IGNOREC
 ROUTER_GREETING_MAX_WORDS = 6
 
 
+@dataclass
+class PipelineMetrics:
+    cache_status: str = "miss"
+    router_ms: int = 0
+    router_bypassed: bool = False
+    embed_ms: int = 0
+    vector_ms: int = 0
+    lexical_ms: int = 0
+    rerank_ms: int = 0
+    parent_ms: int = 0
+    external_ms: int = 0
+    ttft_ms: int = 0
+    candidates_in: int = 0
+    docs_out: int = 0
+    context_tokens: int = 0
+
+
 class IgnisAIService:
     reranker: Optional[Reranker] = None
     query_router: Optional[QueryRouter] = None
     game_index: Optional[GameTitleIndex] = None
-    retrieval_fetch_k = 32
-    retrieval_top_k = 16
-    max_docs_per_source = 6
+    lexical_searcher: Optional[ChromaLexicalSearcher] = None
+    parent_resolver: Optional[ParentDocumentResolver] = None
+    response_cache: Optional[ScopedResponseCache] = None
+    retrieval_fetch_k = 24
+    lexical_fetch_k = 20
+    lexical_timeout_seconds = 0.45
+    retrieval_top_k = 5
+    reranker_candidates = 12
+    max_docs_per_source = 3
+    context_max_tokens = 1800
+    enable_hybrid_search = True
+    enable_parent_retrieval = True
+    router_bypass_confident_local = True
+    knowledge_epoch = 0
 
     def __init__(
         self,
@@ -1286,6 +1330,9 @@ class IgnisAIService:
         self.collection_name = collection_name or os.getenv("CHROMA_COLLECTION_NAME", "tableforge_rules")
         self.enable_web_search = env_flag("ENABLE_WEB_SEARCH", True)
         self.enable_duckduckgo = env_flag("ENABLE_DUCKDUCKGO_SEARCH", True)
+        self.enable_hybrid_search = env_flag("ENABLE_HYBRID_SEARCH", True)
+        self.enable_parent_retrieval = env_flag("ENABLE_PARENT_RETRIEVAL", True)
+        self.router_bypass_confident_local = env_flag("ROUTER_BYPASS_ON_CONFIDENT_LOCAL", True)
         self.llm_timeout_seconds = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
         self.llm_max_retries = int(os.getenv("LLM_MAX_RETRIES", "1"))
         self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "900"))
@@ -1306,17 +1353,38 @@ class IgnisAIService:
         self.custom_prompt_template: str = IGNIS_PROMPT_TEMPLATE
         self.secret_box = SecretBox(os.getenv("IGNIS_CONFIG_SECRET"))
         self.providers: List[dict] = []
+        self._config_refresh_task: Optional[asyncio.Task[None]] = None
+        self.knowledge_epoch = 0
         self._load_config()
 
-        self.embeddings = build_embeddings()
+        raw_embeddings = build_embeddings()
+        self.embeddings = CachedEmbeddings(raw_embeddings, max_entries=int(os.getenv("EMBEDDING_CACHE_SIZE", "512")))
 
         self.vector_store: Optional[Chroma] = None
         self._init_vector_store()
         self.system_catalog, self.game_index = self._load_catalogs()
+        self.lexical_searcher = ChromaLexicalSearcher(self.chroma_dir)
+        self.parent_resolver = ParentDocumentResolver(
+            chroma_dir=self.chroma_dir,
+            max_parent_chars=int(os.getenv("PARENT_MAX_CHARS", "2200")),
+        )
         self.reranker = build_reranker()
-        self.retrieval_fetch_k = int(os.getenv("RETRIEVAL_FETCH_K", "32"))
-        self.retrieval_top_k = int(os.getenv("RETRIEVAL_TOP_K", "16"))
-        self.max_docs_per_source = int(os.getenv("RETRIEVAL_MAX_PER_SOURCE", "6"))
+        self.retrieval_fetch_k = int(os.getenv("RETRIEVAL_FETCH_K", "24"))
+        self.lexical_fetch_k = int(os.getenv("LEXICAL_FETCH_K", "20"))
+        self.lexical_timeout_seconds = float(os.getenv("LEXICAL_TIMEOUT_SECONDS", "0.45"))
+        self.retrieval_top_k = int(os.getenv("RETRIEVAL_TOP_K", "5"))
+        self.reranker_candidates = int(os.getenv("RERANKER_CANDIDATES", "12"))
+        self.max_docs_per_source = int(os.getenv("RETRIEVAL_MAX_PER_SOURCE", "3"))
+        self.context_max_tokens = int(os.getenv("CONTEXT_MAX_TOKENS", "1800"))
+        self.response_cache = (
+            ScopedResponseCache(
+                max_entries=int(os.getenv("RESPONSE_CACHE_MAX_ENTRIES", "256")),
+                ttl_seconds=float(os.getenv("RESPONSE_CACHE_TTL_SECONDS", "1800")),
+                semantic_threshold=float(os.getenv("SEMANTIC_CACHE_THRESHOLD", "0.965")),
+            )
+            if env_flag("ENABLE_RESPONSE_CACHE", True)
+            else None
+        )
 
         self.llm_chain = self._init_llm_chain()
         self.llm = self.llm_chain[0].llm if self.llm_chain else None
@@ -1420,6 +1488,19 @@ class IgnisAIService:
         self.llm_chain = self._init_llm_chain()
         self.llm = self.llm_chain[0].llm if self.llm_chain else None
         self.query_router = self._init_query_router()
+        cache = getattr(self, "response_cache", None)
+        if cache is not None:
+            cache.clear()
+
+    def notify_knowledge_updated(self) -> None:
+        self.knowledge_epoch = getattr(self, "knowledge_epoch", 0) + 1
+        cache = getattr(self, "response_cache", None)
+        if cache is not None:
+            cache.clear()
+        try:
+            self.system_catalog, self.game_index = self._load_catalogs()
+        except Exception:
+            pass
 
     async def arefresh_config(self) -> None:
         try:
@@ -1432,6 +1513,19 @@ class IgnisAIService:
         self._apply_config(data)
         self._rebuild_runtime()
         logger.info("Configuração do Ignis recarregada de %s", self.config_store.location)
+
+    def _schedule_background_config_refresh(self) -> None:
+        store = getattr(self, "config_store", None)
+        if store is None or not store.is_remote:
+            return
+        existing_task = getattr(self, "_config_refresh_task", None)
+        if existing_task is not None and not existing_task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            self._config_refresh_task = loop.create_task(self.arefresh_config())
+        except RuntimeError:
+            pass
 
     def get_config(self) -> IgnisConfig:
         return IgnisConfig(
@@ -1787,11 +1881,13 @@ class IgnisAIService:
         match = self._semantic_classifier.classify(colloquial, embeddings=self._maybe_embeddings)
         return match.intent == "greeting" and match.score >= 0.48 and match.margin >= 0.10
 
-    def _platform_guide_docs(self, is_panel: bool) -> List[Document]:
+    def _platform_guide_docs(self, is_panel: bool, question: Optional[str] = None, concise: bool = False) -> List[Document]:
+        app_text = compress_platform_guide(TABLEFORGE_APP_GUIDE, question, max_sections=3) if (concise and question) else TABLEFORGE_APP_GUIDE
         if is_panel:
+            panel_text = compress_platform_guide(TABLEFORGE_PANEL_GUIDE, question, max_sections=3) if (concise and question) else TABLEFORGE_PANEL_GUIDE
             return [
                 Document(
-                    page_content=f"{TABLEFORGE_PANEL_GUIDE}\n\n{TABLEFORGE_APP_GUIDE}",
+                    page_content=f"{panel_text}\n\n{app_text}",
                     metadata={
                         "source": "5etools:guia_oficial_painel_tableforge",
                         "book_title": "Guia Oficial do Painel e Plataforma TableForge",
@@ -1801,7 +1897,7 @@ class IgnisAIService:
             ]
         return [
             Document(
-                page_content=TABLEFORGE_APP_GUIDE,
+                page_content=app_text,
                 metadata={
                     "source": "5etools:guia_oficial_aplicativo_tableforge",
                     "book_title": "Guia Oficial do Aplicativo TableForge",
@@ -1810,6 +1906,23 @@ class IgnisAIService:
             )
         ]
 
+    async def _asearch_lexical_store(self, query: str, search_filter: Optional[dict], k: int = 20) -> List[Document]:
+        if not getattr(self, "enable_hybrid_search", False):
+            return []
+        searcher = getattr(self, "lexical_searcher", None)
+        if searcher is None:
+            chroma_dir = getattr(self, "chroma_dir", None)
+            if chroma_dir is None:
+                return []
+            searcher = ChromaLexicalSearcher(chroma_dir)
+            self.lexical_searcher = searcher
+        try:
+            timeout = getattr(self, "lexical_timeout_seconds", 0.45)
+            return await asyncio.wait_for(asyncio.to_thread(searcher.search, query, search_filter, k), timeout=timeout)
+        except Exception as error:
+            logger.debug("Busca lexical FTS5 ignorada para '%s': %s", query, error)
+            return []
+
     async def _asearch_vector_store(self, query: str, search_filter: Optional[dict], k: int = 8) -> List[Document]:
         if self.vector_store is None:
             self._init_vector_store()
@@ -1817,13 +1930,23 @@ class IgnisAIService:
             return []
         search_kwargs = {"filter": search_filter} if search_filter else {}
         try:
-            return await self.vector_store.asimilarity_search(query, k=k, **search_kwargs)
+            return self._tag_embedding_ids(await self.vector_store.asimilarity_search(query, k=k, **search_kwargs))
         except Exception:
             try:
-                return await self.vector_store.amax_marginal_relevance_search(query, k=k, fetch_k=max(40, k * 5), **search_kwargs)
+                return self._tag_embedding_ids(
+                    await self.vector_store.amax_marginal_relevance_search(query, k=k, fetch_k=max(40, k * 5), **search_kwargs)
+                )
             except Exception as search_error:
                 logger.error("Erro na busca por similaridade no ChromaDB: %s", search_error, exc_info=True)
                 raise RuntimeError(f"Erro ao consultar o banco vetorial: {search_error}") from search_error
+
+    @staticmethod
+    def _tag_embedding_ids(documents: List[Document]) -> List[Document]:
+        for document in documents:
+            document_id = getattr(document, "id", None)
+            if isinstance(document_id, str) and document_id and isinstance(document.metadata, dict):
+                document.metadata.setdefault("_embedding_id", document_id)
+        return documents
 
     @property
     def _active_system_catalog(self) -> SystemCatalog:
@@ -2065,10 +2188,78 @@ class IgnisAIService:
             return boardgame_filter()
         return None
 
-    async def _arerank_and_trim(self, query: str, documents: List[Document]) -> List[Document]:
-        if self.reranker is not None and documents:
-            documents = await asyncio.to_thread(self.reranker.rerank, query, documents, len(documents))
-        return cap_per_source(documents, self.max_docs_per_source)[: self.retrieval_top_k]
+    async def _arerank_and_trim(
+        self,
+        query: str,
+        documents: List[Document],
+        effective_depth: str = "concise",
+        metrics: Optional[PipelineMetrics] = None,
+    ) -> List[Document]:
+        if not documents:
+            return []
+
+        rerank_started = time.perf_counter()
+        ranked = lightweight_rerank(query, documents)
+        if self.reranker is not None:
+            candidate_cap = getattr(self, "reranker_candidates", 12)
+            head = ranked[:candidate_cap]
+            tail = ranked[candidate_cap:]
+            head = await asyncio.to_thread(self.reranker.rerank, query, head, len(head))
+            ranked = head + tail
+        if metrics is not None:
+            metrics.rerank_ms += elapsed_ms(rerank_started)
+
+        base_top_k = getattr(self, "retrieval_top_k", 5)
+        target_top_k = max(base_top_k, 6) if effective_depth in ("detailed", "hands_on") else base_top_k
+        max_per_src = getattr(self, "max_docs_per_source", 3)
+
+        parent_started = time.perf_counter()
+        if getattr(self, "enable_parent_retrieval", True):
+            resolver = getattr(self, "parent_resolver", None)
+            if resolver is None:
+                resolver = ParentDocumentResolver(chroma_dir=getattr(self, "chroma_dir", None))
+                self.parent_resolver = resolver
+            deduped = await asyncio.to_thread(resolver.resolve_and_deduplicate, ranked, target_top_k, max_per_src)
+        else:
+            deduped = cap_per_source(ranked, max_per_src)[:target_top_k]
+        if metrics is not None:
+            metrics.parent_ms += elapsed_ms(parent_started)
+
+        token_budget = getattr(self, "context_max_tokens", 1800)
+        if effective_depth == "hands_on":
+            token_budget = int(token_budget * 1.2)
+        return enforce_context_token_budget(deduped, max_tokens=token_budget)
+
+    async def _ahybrid_search(
+        self,
+        query: str,
+        search_filter: Optional[dict],
+        metrics: Optional[PipelineMetrics] = None,
+    ) -> List[Document]:
+        fetch_k = getattr(self, "retrieval_fetch_k", 24)
+        lex_k = getattr(self, "lexical_fetch_k", 20)
+
+        async def _timed_vec() -> List[Document]:
+            t0 = time.perf_counter()
+            docs = await self._asearch_vector_store(query, search_filter, k=fetch_k)
+            if metrics is not None:
+                metrics.vector_ms += elapsed_ms(t0)
+            return docs
+
+        async def _timed_lex() -> List[Document]:
+            if not getattr(self, "enable_hybrid_search", False):
+                return []
+            t0 = time.perf_counter()
+            docs = await self._asearch_lexical_store(query, search_filter, k=lex_k)
+            if metrics is not None:
+                metrics.lexical_ms += elapsed_ms(t0)
+            return docs
+
+        vec_docs, lex_docs = await asyncio.gather(_timed_vec(), _timed_lex())
+        fused = reciprocal_rank_fusion(vec_docs, lex_docs, limit=max(fetch_k, 16))
+        if metrics is not None:
+            metrics.candidates_in += len(fused)
+        return fused
 
     async def _aretrieve(
         self,
@@ -2077,6 +2268,7 @@ class IgnisAIService:
         history: Optional[List[ChatTurn]],
         topic: Optional[IgnisTopic] = None,
         decision: Optional[RouteDecision] = None,
+        metrics: Optional[PipelineMetrics] = None,
     ) -> Tuple[List[Document], IgnisTopic]:
         catalog = self._active_system_catalog
         emb = self._maybe_embeddings
@@ -2085,6 +2277,7 @@ class IgnisAIService:
             decision.game_title if decision is not None else None
         )
         has_explicit_platform = bool(EXPLICIT_PLATFORM_PATTERN.search(normalize_colloquial_pt(question)))
+        effective_depth = resolve_response_depth(question, None, history, decision)
 
         if decision is None:
             is_platform = self._is_platform_question(question)
@@ -2096,7 +2289,14 @@ class IgnisAIService:
                 and decision.intent not in ("rules", "character_creation")
             )
         if is_platform and ((detected_system is None and detected_game is None) or has_explicit_platform):
-            return self._platform_guide_docs(is_panel), self._carry_topic(topic)
+            guide_docs = self._platform_guide_docs(
+                is_panel,
+                question=question,
+                concise=(effective_depth == "concise"),
+            )
+            if metrics is not None:
+                metrics.docs_out = len(guide_docs)
+            return guide_docs, self._carry_topic(topic)
 
         direct_question_system = catalog.detect(question, embeddings=emb)
         direct_question_game = self._active_game_index.find_in_text(question, embeddings=emb)
@@ -2120,28 +2320,30 @@ class IgnisAIService:
             active_system_name=active_system_name,
             active_game_title=active_game,
         )
-        effective_depth = resolve_response_depth(question, None, history, decision)
         if effective_depth == "hands_on":
             combined_context = f"{retrieval_query} {' '.join(t.text for t in (history or [])[-4:] if t.role == 'user')}".lower()
             if any(word in combined_context for word in ("personagem", "ficha", "heroi", "herói", "build")):
                 retrieval_query = f"{retrieval_query} criação de personagem raças classes antecedentes atributos equipamento inicial".strip()
         filter_dict = self._build_search_filter(question, active_system, active_game)
 
-        documents = await self._asearch_vector_store(retrieval_query, filter_dict, k=self.retrieval_fetch_k)
+        documents = await self._ahybrid_search(retrieval_query, filter_dict, metrics=metrics)
         filtered_miss = len(documents) < 3
         unindexed_system = bool(active_system and not catalog.sources_for(active_system))
         unindexed_game = bool(active_game and self._active_game_index.filter_for(active_game) is None)
         wants_game_specs = bool(active_game and BOARDGAME_SPEC_PATTERN.search(normalize_colloquial_pt(question)))
         if filtered_miss and filter_dict is not None:
-            fallback_docs = await self._asearch_vector_store(retrieval_query, None, k=self.retrieval_fetch_k)
+            fallback_docs = await self._ahybrid_search(retrieval_query, None, metrics=metrics)
             if fallback_docs:
                 documents = fallback_docs
-        documents = await self._arerank_and_trim(retrieval_query, documents)
+        documents = await self._arerank_and_trim(retrieval_query, documents, effective_depth=effective_depth, metrics=metrics)
         if (filtered_miss or unindexed_system or unindexed_game or wants_game_specs) and getattr(self, "enable_web_search", False):
+            ext_started = time.perf_counter()
             ext_kwargs = {"include_duckduckgo": getattr(self, "enable_duckduckgo", True)}
             if active_game:
                 ext_kwargs["game_title"] = active_game
             external_docs = await fetch_external_docs(retrieval_query, **ext_kwargs)
+            if metrics is not None:
+                metrics.external_ms += elapsed_ms(ext_started)
             if unindexed_game and active_game and external_docs:
                 for ext_doc in external_docs:
                     alt_names = ext_doc.metadata.get("alternate_names") if isinstance(ext_doc.metadata, dict) else None
@@ -2151,11 +2353,22 @@ class IgnisAIService:
                             active_game = bridged_title
                             bridged_filter = self._active_game_index.filter_for(bridged_title)
                             if bridged_filter is not None:
-                                bridged_docs = await self._asearch_vector_store(retrieval_query, bridged_filter, k=self.retrieval_fetch_k)
+                                bridged_docs = await self._ahybrid_search(retrieval_query, bridged_filter, metrics=metrics)
                                 if bridged_docs:
-                                    documents = await self._arerank_and_trim(retrieval_query, bridged_docs)
+                                    documents = await self._arerank_and_trim(
+                                        retrieval_query,
+                                        bridged_docs,
+                                        effective_depth=effective_depth,
+                                        metrics=metrics,
+                                    )
                             break
             documents.extend(external_docs)
+            documents = enforce_context_token_budget(
+                documents,
+                max_tokens=getattr(self, "context_max_tokens", 1800) + 400,
+            )
+        if metrics is not None:
+            metrics.docs_out = len(documents)
         return documents, self._topic_payload(active_system, active_game)
 
     async def _abuild_context(
@@ -2167,8 +2380,9 @@ class IgnisAIService:
         topic: Optional[IgnisTopic] = None,
         decision: Optional[RouteDecision] = None,
         _routed: bool = False,
+        metrics: Optional[PipelineMetrics] = None,
     ) -> Tuple[Optional[str], List[SourceDocument], IgnisTopic]:
-        await self.arefresh_config()
+        self._schedule_background_config_refresh()
         is_panel = is_panel_source(client_source)
         logger.info(
             "Consulta recebida para o Ignis. Usuário: %s | Origem: %s | Histórico: %d | Pergunta: %s",
@@ -2182,14 +2396,19 @@ class IgnisAIService:
             return CASUAL_CONTEXT, [], self._carry_topic(topic)
 
         if not _routed and decision is None:
+            router_started = time.perf_counter()
             decision = await self._aroute(question, history, topic=topic)
+            if metrics is not None:
+                metrics.router_ms += elapsed_ms(router_started)
         if decision is not None and decision.intent == "greeting" and len(question.split()) <= ROUTER_GREETING_MAX_WORDS and not is_reply_to_ignis_question(question, history):
             return CASUAL_CONTEXT, [], self._carry_topic(topic)
 
-        documents, resolved_topic = await self._aretrieve(question, is_panel, history, topic, decision)
+        documents, resolved_topic = await self._aretrieve(question, is_panel, history, topic, decision, metrics=metrics)
         if not documents:
             return None, [], resolved_topic
         context_text, source_docs = self._format_context_and_sources(documents)
+        if metrics is not None:
+            metrics.context_tokens = estimate_tokens(context_text)
         return context_text, source_docs, resolved_topic
 
     def _rag_chain(self, llm: Optional[ChatOpenAI] = None):
@@ -2373,15 +2592,154 @@ class IgnisAIService:
         )
 
     @staticmethod
-    def _log_timing(user_id: Optional[str], started_at: float, retrieval_ms: int, generation_ms: int, sources: int) -> None:
+    def _log_timing(
+        user_id: Optional[str],
+        started_at: float,
+        retrieval_ms: int,
+        generation_ms: int,
+        sources: int,
+        metrics: Optional[PipelineMetrics] = None,
+    ) -> None:
+        if metrics is None:
+            logger.info(
+                "Ignis respondeu | user_id: %s | retrieval: %d ms | geração: %d ms | total: %d ms | fontes: %d",
+                user_id,
+                retrieval_ms,
+                generation_ms,
+                elapsed_ms(started_at),
+                sources,
+            )
+            return
         logger.info(
-            "Ignis respondeu | user_id: %s | retrieval: %d ms | geração: %d ms | total: %d ms | fontes: %d",
+            "Ignis respondeu | user_id: %s | cache: %s | router: %d ms (bypass=%s) | embed: %d ms | "
+            "vector: %d ms | lexical: %d ms | rerank: %d ms | parent: %d ms | external: %d ms | "
+            "retrieval: %d ms | ttft: %d ms | geração: %d ms | total: %d ms | docs: %d->%d | ctx_tok: %d",
             user_id,
+            metrics.cache_status,
+            metrics.router_ms,
+            metrics.router_bypassed,
+            metrics.embed_ms,
+            metrics.vector_ms,
+            metrics.lexical_ms,
+            metrics.rerank_ms,
+            metrics.parent_ms,
+            metrics.external_ms,
             retrieval_ms,
+            metrics.ttft_ms,
             generation_ms,
             elapsed_ms(started_at),
+            metrics.candidates_in,
             sources,
+            metrics.context_tokens,
         )
+
+    def _can_bypass_llm_router(
+        self,
+        question: str,
+        history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic],
+        is_panel: bool,
+    ) -> bool:
+        if not getattr(self, "router_bypass_confident_local", True):
+            return False
+        if resolve_tabletop_tool_response(question) is not None:
+            return True
+
+        words = question.split()
+        normalized = strip_accents(question.lower())
+        colloquial = normalize_colloquial_pt(question)
+
+        if len(words) <= FOLLOW_UP_MAX_WORDS:
+            return False
+        if is_reply_to_ignis_question(question, history):
+            return False
+        if COREFERENCE_PATTERN.search(normalized) or COREFERENCE_PATTERN.search(colloquial):
+            return False
+        if ANAPHORIC_TOPIC_PATTERN.search(normalized) or ANAPHORIC_TOPIC_PATTERN.search(colloquial):
+            return False
+        if TOPIC_CORRECTION_PATTERN.search(normalized) or TOPIC_CORRECTION_PATTERN.search(colloquial):
+            return False
+        if NEGATION_REPLY_PATTERN.search(normalized) or NEGATION_REPLY_PATTERN.search(colloquial):
+            return False
+        if CATEGORY_SWITCH_PATTERN.search(normalized) or CATEGORY_SWITCH_PATTERN.search(colloquial):
+            return False
+
+        emb = self._maybe_embeddings
+        catalog = self._active_system_catalog
+        direct_system = catalog.detect(question, embeddings=emb)
+        direct_game = self._active_game_index.find_in_text(question, embeddings=emb)
+
+        if is_panel and (is_version_question(normalized) or is_version_question(colloquial)) and direct_system is None and not direct_game:
+            return True
+        if extract_game_lookup_term(normalized) is not None:
+            return True
+        if not direct_game and direct_system is None and (
+            SYSTEM_LIST_PATTERN.search(normalized)
+            or SYSTEM_LIST_PATTERN.search(colloquial)
+            or BOARDGAME_CAPABILITY_PATTERN.search(normalized)
+            or BOARDGAME_CAPABILITY_PATTERN.search(colloquial)
+        ):
+            return True
+
+        has_explicit_platform = bool(EXPLICIT_PLATFORM_PATTERN.search(normalized) or EXPLICIT_PLATFORM_PATTERN.search(colloquial))
+        if has_explicit_platform and (PLATFORM_KEYWORD_PATTERN.search(normalized) or PLATFORM_KEYWORD_PATTERN.search(colloquial)):
+            return True
+
+        if direct_system and catalog.sources_for(direct_system) and not has_explicit_platform:
+            return True
+        if direct_game and self._active_game_index.filter_for(direct_game) is not None and not has_explicit_platform:
+            return True
+        return False
+
+    def _compute_cache_context(
+        self,
+        question: str,
+        client_source: str,
+        history: Optional[List[ChatTurn]],
+        topic: Optional[IgnisTopic],
+        metrics: Optional[PipelineMetrics] = None,
+        traveler: Optional[str] = None,
+    ) -> Tuple[str, Optional[List[float]]]:
+        active_system, active_game, _ = self._resolve_active_topic(question, history, topic)
+        normalized = strip_accents(question.lower())
+        is_followup = bool(
+            history
+            and (
+                len(question.split()) <= FOLLOW_UP_MAX_WORDS
+                or COREFERENCE_PATTERN.search(normalized) is not None
+                or is_reply_to_ignis_question(question, history)
+            )
+        )
+        context_turn = last_substantive_user_turn(history) if (is_followup and history) else None
+
+        config_ver = compute_config_version(
+            personality_prompt=getattr(self, "custom_prompt_template", IGNIS_PROMPT_TEMPLATE),
+            temperature=self._resolved_temperature(),
+            model=str(getattr(self, "model", "default")),
+            enable_web_search=bool(getattr(self, "enable_web_search", True)),
+        )
+        knowledge_ver = f"ep{getattr(self, 'knowledge_epoch', 0)}:s{self._active_system_catalog.system_count}:g{self._active_game_index.title_count}"
+        scope_key = build_cache_scope_key(
+            client_source="panel" if is_panel_source(client_source) else "app",
+            active_system=active_system,
+            active_game=active_game,
+            context_turn=context_turn,
+            config_version=f"{config_ver}:{hashlib.sha256((traveler or '').encode('utf-8')).hexdigest()[:8]}",
+            knowledge_version=knowledge_ver,
+        )
+
+        query_vec: Optional[List[float]] = None
+        emb = self._maybe_embeddings
+        if emb is not None:
+            t0 = time.perf_counter()
+            try:
+                query_vec = emb.embed_query(normalize_colloquial_pt(question))
+            except Exception:
+                query_vec = None
+            if metrics is not None:
+                metrics.embed_ms += elapsed_ms(t0)
+
+        return scope_key, query_vec
 
     async def _apre_route_and_intercept(
         self,
@@ -2389,16 +2747,31 @@ class IgnisAIService:
         history: Optional[List[ChatTurn]],
         topic: Optional[IgnisTopic],
         is_panel: bool,
+        metrics: Optional[PipelineMetrics] = None,
     ) -> Tuple[Optional[AskIgnisResponse], Optional[RouteDecision], bool]:
         if is_pure_dice_notation(question):
+            if metrics is not None:
+                metrics.router_bypassed = True
             return self._intercept_with_topic(question, history, topic, is_panel=is_panel), None, False
 
         is_casual_fast = self._is_greeting_or_casual(question) and not is_reply_to_ignis_question(question, history)
         decision: Optional[RouteDecision] = None
         routed = False
-        if not is_casual_fast and getattr(self, "query_router", None) is not None:
-            decision = await self._aroute(question, history, topic=topic)
-            routed = True
+
+        if is_casual_fast:
+            if metrics is not None:
+                metrics.router_bypassed = True
+        elif getattr(self, "query_router", None) is not None:
+            if self._can_bypass_llm_router(question, history, topic, is_panel):
+                routed = True
+                if metrics is not None:
+                    metrics.router_bypassed = True
+            else:
+                router_started = time.perf_counter()
+                decision = await self._aroute(question, history, topic=topic)
+                routed = True
+                if metrics is not None:
+                    metrics.router_ms += elapsed_ms(router_started)
 
         if decision is not None and decision.intent == "greeting" and len(question.split()) <= ROUTER_GREETING_MAX_WORDS and not is_reply_to_ignis_question(question, history):
             return None, decision, routed
@@ -2417,20 +2790,36 @@ class IgnisAIService:
     ) -> AskIgnisResponse:
         self._ensure_provider()
         started_at = time.perf_counter()
+        metrics = PipelineMetrics()
         traveler = clean_user_name(user_name)
         is_panel = is_panel_source(client_source)
 
-        intercept, decision, routed = await self._apre_route_and_intercept(question, history, topic, is_panel)
+        cache = getattr(self, "response_cache", None)
+        cache_scope: Optional[str] = None
+        cache_vec: Optional[List[float]] = None
+        if cache is not None and not is_pure_dice_notation(question):
+            cache_scope, cache_vec = self._compute_cache_context(
+                question, client_source, history, topic, metrics=metrics, traveler=traveler
+            )
+            cached_reply, cache_status = cache.lookup(cache_scope, question, query_vector=cache_vec)
+            metrics.cache_status = cache_status
+            if cached_reply is not None:
+                self._log_timing(user_id, started_at, 0, 0, len(cached_reply.source_documents), metrics=metrics)
+                return personalize_response(cached_reply, traveler)
+
+        intercept, decision, routed = await self._apre_route_and_intercept(
+            question, history, topic, is_panel, metrics=metrics
+        )
         if intercept is not None:
-            self._log_timing(user_id, started_at, 0, 0, 0)
+            self._log_timing(user_id, started_at, 0, 0, 0, metrics=metrics)
             return personalize_response(intercept, traveler)
 
         context_text, source_docs, resolved_topic = await self._abuild_context(
-            question, user_id, client_source, history, topic, decision=decision, _routed=routed
+            question, user_id, client_source, history, topic, decision=decision, _routed=routed, metrics=metrics
         )
         retrieval_ms = elapsed_ms(started_at)
         if context_text is None:
-            self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
+            self._log_timing(user_id, started_at, retrieval_ms, 0, 0, metrics=metrics)
             return personalize_response(self._no_sources_response(question, history, topic), traveler)
 
         generation_started_at = time.perf_counter()
@@ -2443,8 +2832,13 @@ class IgnisAIService:
             fallback_events=fallback_events,
             decision=decision,
         )
-        self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
-        return self._build_response(raw_answer, source_docs, resolved_topic, fallback_events=fallback_events)
+        gen_ms = elapsed_ms(generation_started_at)
+        metrics.ttft_ms = gen_ms
+        base_response = self._build_response(raw_answer, source_docs, resolved_topic, fallback_events=fallback_events)
+        if cache is not None and cache_scope is not None and context_text != CASUAL_CONTEXT:
+            cache.store(cache_scope, question, base_response, query_vector=cache_vec)
+        self._log_timing(user_id, started_at, retrieval_ms, gen_ms, len(source_docs), metrics=metrics)
+        return personalize_response(base_response, traveler)
 
     async def astream(
         self,
@@ -2457,30 +2851,55 @@ class IgnisAIService:
     ) -> AsyncIterator[StreamEvent]:
         self._ensure_provider()
         started_at = time.perf_counter()
+        metrics = PipelineMetrics()
         traveler = clean_user_name(user_name)
         is_panel = is_panel_source(client_source)
 
-        intercept, decision, routed = await self._apre_route_and_intercept(question, history, topic, is_panel)
+        cache = getattr(self, "response_cache", None)
+        cache_scope: Optional[str] = None
+        cache_vec: Optional[List[float]] = None
+        if cache is not None and not is_pure_dice_notation(question):
+            cache_scope, cache_vec = self._compute_cache_context(
+                question, client_source, history, topic, metrics=metrics, traveler=traveler
+            )
+            cached_reply, cache_status = cache.lookup(cache_scope, question, query_vector=cache_vec)
+            metrics.cache_status = cache_status
+            if cached_reply is not None:
+                personalized = personalize_response(cached_reply, traveler)
+                metrics.ttft_ms = elapsed_ms(started_at)
+                yield "sources", [source.model_dump() for source in personalized.source_documents]
+                for seg in personalized.segments:
+                    yield "expression", {"expression": seg.expression}
+                    yield "delta", {"expression": seg.expression, "text": seg.text}
+                self._log_timing(user_id, started_at, 0, 0, len(personalized.source_documents), metrics=metrics)
+                yield "done", personalized.model_dump()
+                return
+
+        intercept, decision, routed = await self._apre_route_and_intercept(
+            question, history, topic, is_panel, metrics=metrics
+        )
         if intercept is not None:
             intercept = personalize_response(intercept, traveler)
+            metrics.ttft_ms = elapsed_ms(started_at)
             yield "sources", []
             yield "expression", {"expression": intercept.expression}
             yield "delta", {"expression": intercept.expression, "text": intercept.answer}
-            self._log_timing(user_id, started_at, 0, 0, 0)
+            self._log_timing(user_id, started_at, 0, 0, 0, metrics=metrics)
             yield "done", intercept.model_dump()
             return
 
         context_text, source_docs, resolved_topic = await self._abuild_context(
-            question, user_id, client_source, history, topic, decision=decision, _routed=routed
+            question, user_id, client_source, history, topic, decision=decision, _routed=routed, metrics=metrics
         )
         retrieval_ms = elapsed_ms(started_at)
         yield "sources", [source.model_dump() for source in source_docs]
 
         if context_text is None:
             response = personalize_response(self._no_sources_response(question, history, topic), traveler)
+            metrics.ttft_ms = elapsed_ms(started_at)
             yield "expression", {"expression": response.expression}
             yield "delta", {"expression": response.expression, "text": response.answer}
-            self._log_timing(user_id, started_at, retrieval_ms, 0, 0)
+            self._log_timing(user_id, started_at, retrieval_ms, 0, 0, metrics=metrics)
             yield "done", response.model_dump()
             return
 
@@ -2489,12 +2908,17 @@ class IgnisAIService:
         chain_input = self._chain_input(context_text, question, history, traveler, decision=decision)
         approx_input_tokens = estimate_tokens(context_text) + estimate_tokens(question) + estimate_tokens(chain_input["history"])
         generation_started_at = time.perf_counter()
+        first_token_seen = False
 
         async def capture_chunks() -> AsyncIterator[str]:
+            nonlocal first_token_seen
             quota_error: Optional[openai.RateLimitError] = None
             for index, candidate in enumerate(self.llm_chain):
                 try:
                     async for chunk in self._rag_chain(candidate.llm).astream(chain_input):
+                        if not first_token_seen and chunk:
+                            first_token_seen = True
+                            metrics.ttft_ms = elapsed_ms(started_at)
                         raw_chunks.append(chunk)
                         yield chunk
                     self._finalize_candidate_completion(
@@ -2519,8 +2943,12 @@ class IgnisAIService:
         async for event in iter_expression_deltas(capture_chunks()):
             yield event
 
-        self._log_timing(user_id, started_at, retrieval_ms, elapsed_ms(generation_started_at), len(source_docs))
-        yield "done", self._build_response("".join(raw_chunks), source_docs, resolved_topic, fallback_events=fallback_events).model_dump()
+        gen_ms = elapsed_ms(generation_started_at)
+        final_response = self._build_response("".join(raw_chunks), source_docs, resolved_topic, fallback_events=fallback_events)
+        if cache is not None and cache_scope is not None and context_text != CASUAL_CONTEXT:
+            cache.store(cache_scope, question, final_response, query_vector=cache_vec)
+        self._log_timing(user_id, started_at, retrieval_ms, gen_ms, len(source_docs), metrics=metrics)
+        yield "done", final_response.model_dump()
 
 
 ForgeMasterAIService = IgnisAIService

@@ -24,6 +24,40 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.clients.embeddings import build_embeddings, resolve_embeddings_provider
+from app.services.chunking import build_hierarchical_chunks
+
+
+def split_documents_into_parent_child(
+    docs: List[Document],
+    header_builder: Any,
+    source_override: Optional[str] = None,
+) -> Tuple[List[Document], List[str]]:
+    child_docs: List[Document] = []
+    child_ids: List[str] = []
+    for doc_idx, doc in enumerate(docs):
+        source = source_override or str(doc.metadata.get("source", f"doc_{doc_idx}"))
+        page_tag = doc.metadata.get("page", doc_idx)
+        header = header_builder(doc)
+        hierarchical = build_hierarchical_chunks(
+            source=f"{source}:d{doc_idx}:p{page_tag}",
+            text=doc.page_content,
+            parent_size=1800,
+            parent_overlap=200,
+            child_size=480,
+            child_overlap=80,
+            header_prefix=header,
+        )
+        for h_chunk in hierarchical:
+            meta = dict(doc.metadata)
+            meta["source"] = source
+            meta["parent_id"] = h_chunk.parent_id
+            meta["parent_text"] = h_chunk.parent_text
+            meta["chunk_index"] = h_chunk.child_index
+            if h_chunk.section_title:
+                meta["section_title"] = h_chunk.section_title
+            child_docs.append(Document(page_content=h_chunk.child_text, metadata=meta))
+            child_ids.append(f"{source}::d{doc_idx}_p{page_tag}_c{h_chunk.child_index}_{h_chunk.child_id[:10]}")
+    return child_docs, child_ids
 
 load_dotenv(override=True)
 
@@ -451,16 +485,16 @@ def ingest_5etools_database(
             if not docs:
                 continue
 
-            chunks = text_splitter.split_documents(docs)
-            for chunk in chunks:
-                title = chunk.metadata.get("book_title", f"5e.tools - {label}")
-                page_val = chunk.metadata.get("page", 0)
-                chunk.page_content = f"[Sistema/Livro: D&D 5e ({title}) | Pág: {page_val}]\n{chunk.page_content}"
+            chunks, chunk_ids = split_documents_into_parent_child(
+                docs,
+                header_builder=lambda d: f"[Sistema/Livro: D&D 5e ({d.metadata.get('book_title', f'5e.tools - {label}')}) | Pág: {d.metadata.get('page', 0)}]\n",
+                source_override=source_key,
+            )
 
             total_mod_chunks = len(chunks)
             for b_idx in range(0, total_mod_chunks, batch_size):
                 batch = chunks[b_idx : b_idx + batch_size]
-                batch_ids = [f"{source_key}::chunk_{b_idx + i}" for i in range(len(batch))]
+                batch_ids = chunk_ids[b_idx : b_idx + batch_size]
                 done = min(b_idx + len(batch), total_mod_chunks)
                 prog = format_progress_bar(done, total_mod_chunks)
                 print(f"\r     💾 Salvando {label}: {prog}   ", end="", flush=True)
@@ -545,16 +579,16 @@ def ingest_pf2etools_database(
             if not docs:
                 continue
 
-            chunks = text_splitter.split_documents(docs)
-            for chunk in chunks:
-                title = chunk.metadata.get("book_title", label)
-                page_val = chunk.metadata.get("page", 0)
-                chunk.page_content = f"[Sistema/Livro: Pathfinder 2e ({title}) | Pág: {page_val}]\n{chunk.page_content}"
+            chunks, chunk_ids = split_documents_into_parent_child(
+                docs,
+                header_builder=lambda d: f"[Sistema/Livro: Pathfinder 2e ({d.metadata.get('book_title', label)}) | Pág: {d.metadata.get('page', 0)}]\n",
+                source_override=source_key,
+            )
 
             total_mod_chunks = len(chunks)
             for b_idx in range(0, total_mod_chunks, batch_size):
                 batch = chunks[b_idx : b_idx + batch_size]
-                batch_ids = [f"{source_key}::chunk_{b_idx + i}" for i in range(len(batch))]
+                batch_ids = chunk_ids[b_idx : b_idx + batch_size]
                 done = min(b_idx + len(batch), total_mod_chunks)
                 prog = format_progress_bar(done, total_mod_chunks)
                 print(f"\r     💾 Salvando {label}: {prog}   ", end="", flush=True)
@@ -641,14 +675,16 @@ def ingest_lancer_database(
             if not docs:
                 continue
 
-            chunks = text_splitter.split_documents(docs)
-            for chunk in chunks:
-                chunk.page_content = f"[Sistema/Livro: {label} | Fonte: Massif Press Official]\n{chunk.page_content}"
+            chunks, chunk_ids = split_documents_into_parent_child(
+                docs,
+                header_builder=lambda _: f"[Sistema/Livro: {label} | Fonte: Massif Press Official]\n",
+                source_override=source_key,
+            )
 
             total_mod_chunks = len(chunks)
             for b_idx in range(0, total_mod_chunks, batch_size):
                 batch = chunks[b_idx : b_idx + batch_size]
-                batch_ids = [f"{source_key}::chunk_{b_idx + i}" for i in range(len(batch))]
+                batch_ids = chunk_ids[b_idx : b_idx + batch_size]
                 done = min(b_idx + len(batch), total_mod_chunks)
                 prog = format_progress_bar(done, total_mod_chunks)
                 print(f"\r     💾 Salvando {label}: {prog}   ", end="", flush=True)
@@ -743,13 +779,15 @@ def ingest_url_links(
                 page_content=cleaned_text,
                 metadata={"source": url, "book_title": title, "page": 0},
             )
-            chunks = text_splitter.split_documents([doc])
-            for chunk in chunks:
-                chunk.page_content = f"[Fonte Web: {title} | URL: {url}]\n{chunk.page_content}"
+            chunks, chunk_ids = split_documents_into_parent_child(
+                [doc],
+                header_builder=lambda _: f"[Fonte Web: {title} | URL: {url}]\n",
+                source_override=url,
+            )
 
             for b_idx in range(0, len(chunks), batch_size):
                 batch = chunks[b_idx : b_idx + batch_size]
-                batch_ids = [f"{url}::chunk_{b_idx + i}" for i in range(len(batch))]
+                batch_ids = chunk_ids[b_idx : b_idx + batch_size]
                 vector_store.add_documents(batch, ids=batch_ids)
 
             added_chunks += len(chunks)
@@ -816,15 +854,16 @@ def ingest_open5e_free_api(
     if not docs:
         return 0
 
-    chunks = text_splitter.split_documents(docs)
-    for chunk in chunks:
-        title = chunk.metadata.get("book_title", "D&D 5e SRD")
-        chunk.page_content = f"[Sistema/Livro: {title} | Fonte: Open5e API]\n{chunk.page_content}"
+    chunks, chunk_ids = split_documents_into_parent_child(
+        docs,
+        header_builder=lambda d: f"[Sistema/Livro: {d.metadata.get('book_title', 'D&D 5e SRD')} | Fonte: Open5e API]\n",
+        source_override=OPEN5E_SOURCE_KEY,
+    )
 
     total_chunks = len(chunks)
     for batch_idx in range(0, total_chunks, batch_size):
         batch = chunks[batch_idx : batch_idx + batch_size]
-        batch_ids = [f"{OPEN5E_SOURCE_KEY}::chunk_{batch_idx + i}" for i in range(len(batch))]
+        batch_ids = chunk_ids[batch_idx : batch_idx + batch_size]
         done_chunks = min(batch_idx + len(batch), total_chunks)
         progress = format_progress_bar(done_chunks, total_chunks)
         print(f"\r     💾 Salvando D&D 5e SRD (API) no ChromaDB: {progress}   ", end="", flush=True)
@@ -1066,18 +1105,18 @@ def run_ingestion(
                     failed_books.append(pdf_path.name)
                     continue
 
-                book_chunks = text_splitter.split_documents(docs)
                 book_title = format_book_title(pdf_path.name)
-
-                for chunk in book_chunks:
-                    page_num = int(chunk.metadata.get("page", 0)) + 1
-                    chunk.page_content = f"[Sistema/Livro: {book_title} | Página: {page_num}]\n{chunk.page_content}"
+                book_chunks, book_chunk_ids = split_documents_into_parent_child(
+                    docs,
+                    header_builder=lambda d: f"[Sistema/Livro: {book_title} | Página: {int(d.metadata.get('page', 0)) + 1}]\n",
+                    source_override=pdf_path.name,
+                )
 
                 total_book_chunks = len(book_chunks)
 
                 for batch_idx in range(0, total_book_chunks, batch_size):
                     batch = book_chunks[batch_idx : batch_idx + batch_size]
-                    batch_ids = [f"{pdf_path.name}::chunk_{batch_idx + i}" for i in range(len(batch))]
+                    batch_ids = book_chunk_ids[batch_idx : batch_idx + batch_size]
                     done_chunks = min(batch_idx + len(batch), total_book_chunks)
                     save_progress = format_progress_bar(done_chunks, total_book_chunks)
                     print(

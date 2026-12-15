@@ -19,6 +19,7 @@ from scripts.ingestao import (
     format_book_title,
     format_progress_bar,
     get_folder_size_mb,
+    split_documents_into_parent_child,
 )
 from app.clients.embeddings import build_embeddings
 
@@ -338,26 +339,21 @@ def run_ludopedia_ingestion(
                 failed_count += 1
                 continue
 
-            book_chunks = text_splitter.split_documents(docs)
             source_name = f"ludopedia_{item_id}"
             full_title = f"{item_game} - {item_title}".strip(" -")
 
-            clean_chunks: List[Document] = []
-            clean_ids: List[str] = []
+            for doc in docs:
+                doc.metadata["source"] = source_name
+                doc.metadata["book_title"] = full_title
+                doc.metadata["category"] = item_category
 
-            for c_idx, chunk in enumerate(book_chunks):
-                content = str(chunk.page_content or "").replace("\x00", "").strip()
-                if len(content) >= 15:
-                    page_num = int(chunk.metadata.get("page", 0)) + 1
-                    chunk.metadata["source"] = source_name
-                    chunk.metadata["book_title"] = full_title
-                    chunk.metadata["category"] = item_category
-                    chunk.page_content = (
-                        f"[Jogo: {item_game} | Manual: {item_title} | Categoria: {item_category} | Página: {page_num}]\n"
-                        f"{content}"
-                    )
-                    clean_chunks.append(chunk)
-                    clean_ids.append(f"{source_name}::chunk_{c_idx}")
+            clean_chunks, clean_ids = split_documents_into_parent_child(
+                docs,
+                header_builder=lambda d: (
+                    f"[Jogo: {item_game} | Manual: {item_title} | Categoria: {item_category} | Página: {int(d.metadata.get('page', 0)) + 1}]\n"
+                ),
+                source_override=source_name,
+            )
 
             total_chunks = len(clean_chunks)
             if total_chunks > 0:

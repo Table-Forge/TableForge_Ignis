@@ -139,7 +139,13 @@ ConfigServiceDep = Annotated[ConfigService, Depends(get_config_service)]
 
 
 def get_ingestion_service(container: AppContainerDep) -> IngestionService:
-    return IngestionService(vector_repository=container.vector_repository)
+    def _on_ingested() -> None:
+        engine = peek_ai_service()
+        notify = getattr(engine, "notify_knowledge_updated", None) if engine is not None else None
+        if callable(notify):
+            notify()
+
+    return IngestionService(vector_repository=container.vector_repository, on_ingested=_on_ingested)
 
 
 IngestionServiceDep = Annotated[IngestionService, Depends(get_ingestion_service)]
